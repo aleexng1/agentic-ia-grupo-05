@@ -135,6 +135,39 @@ Cada decisión con su motivo. Lo que cambia contratos está además en `contrato
     repite entero (hilo nuevo), porque un caso de 2 turnos a medias no es comparable. El informe dice
     cuántas corridas y qué modelos lo armaron, porque mezclar modelos entre corridas cambia la lectura
     del %. El «429» se busca como código aislado, para no confundirlo con un monto o un folio.
+35. **Canal A2A con `TOKEN_A2A` (`c2tf/alex-token-a2a`):** el verificador pasa a
+    `proteger_con_token_a2a`, y el cliente manda **solo** el Bearer: se retira la `X-API-Key` que
+    iba al verificador (decisión 18). Con el token activo, mandar la clave del servicio a otra app
+    solo agregaba exposición. Si el principal no tiene `TOKEN_A2A`, no llama al verificador
+    (`rechazado`, con un motivo claro), porque el encargo sería rechazado igual. En los tests se usa
+    un token falso, nunca el del `.env`.
+36. **`/chat` asíncrono (`c2tf/alex-chat-async`):** `POST /chat` responde 202 y el grafo corre
+    en un grupo de hilos del mismo proceso, sin servicios nuevos. `?esperar=true` mantiene el modo
+    síncrono para el uso local, las pruebas y el evaluador.
+    - El estado y la respuesta completa se guardan en memoria, sin tocar la tabla de Sebastián
+      (no admite `en_proceso` ni guarda la respuesta); queda una propuesta en contratos §11.1 bis.
+    - **Tope global de 90 s.** Python no puede matar un hilo, así que a los 90 s la ejecución se
+      marca «error» y su fila se registra en ese momento. Si el turno termina después, su resultado
+      se descarta y su registro se ignora, porque el id es el mismo.
+    - **Límite conocido:** si el ReAct termina tarde, igual registra su veredicto en `veredictos`.
+      Es trabajo real, no inventado, pero `/chat` ya informó «error». Para cortarlo de verdad, el
+      ReAct tendría que revisar un plazo entre pasos (propuesta para Matías).
+    - El evaluador con `--url` y la captura de los dos recorridos siguen el flujo asíncrono
+      (POST → 202 → `GET /registro`), para que también funcionen contra Heroku.
+37. **`NIVEL_RAZONAMIENTO=minimal` en el router y el verificador (`src/comun/razonamiento.py`):**
+    el principal ya no razonaba (0 tokens), así que no cambia su tiempo. El respaldo
+    (`gemini-3.5-flash`) razona en `medium` por defecto, y clasificar o leer cuatro datos no lo
+    necesita. No toqué `obtener_llm` (Sebastián): el nivel se fija sobre el modelo que devuelve.
+38. **`hora_limite` hacia el ReAct (`c2tf/alex-hora-limite`):** el grafo calcula la hora límite de
+    cada ejecución (inicio + `TIEMPO_MAX_EJECUCION_SEG`, en UTC) y se la pasa a `revisar_caso`.
+    Así, pasado el tope, no registra un veredicto que `/chat` ya informó como «error» (era el límite
+    conocido de la decisión 36).
+    - Va como `datetime` de pared y no como el reloj monotónico, porque es lo que el ReAct puede
+      comparar sin depender de mi código.
+    - Se pasa solo si la firma lo acepta (`inspect`), con un aviso único en el log. Así el grafo no
+      se rompe mientras Matías no lo implemente; lo mismo vale para `verificacion`.
+    - **El modo síncrono también respeta el tope** desde ahora. Si no, con `?esperar=true` el ReAct
+      dejaría de registrar mientras `/chat` igual entregaría un veredicto.
 
 ## Pendientes que dependen de otros (al 2026-11-24)
 
@@ -143,8 +176,8 @@ Cada decisión con su motivo. Lo que cambia contratos está además en `contrato
   queda en «aprobar». Propuesta: que `revisar_caso` reciba el resultado del verificador y aplique
   el piso antes de registrar (o que el grafo vuelva a registrar). Comprobado con una prueba de
   integración local (grafo + ReAct real con LLM guionado + A2A real), que no se subió.
-- **Matías:** cuando se una #95, cambiar `proteger_app` por `proteger_con_token_a2a` en
-  `src/verificador/app.py` (el cliente ya manda el Bearer).
+- ~~Cambiar `proteger_app` por `proteger_con_token_a2a` en `src/verificador/app.py`~~: hecho en
+  `c2tf/alex-token-a2a` (decisión 35).
 - **Eduardo:** `responder_consulta`. Mientras no exista, `consulta_politica` termina en «Flujo
   consulta_politica todavía no implementado» y sus casos del golden set salen como pendientes.
 - **Sebastián:** `guardar_ejecucion` ya recibe las 8 columnas del contrato; con

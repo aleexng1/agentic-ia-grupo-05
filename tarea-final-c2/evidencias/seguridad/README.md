@@ -1,10 +1,39 @@
 # Evidencia: seguridad (Matías)
 
-## Pendiente para la nota (criterio de la pauta)
-- **(a)** `/chat` sin clave → 401: se toma por `/chat` cuando el router esté integrado.
-- **(b)** Acción no autorizada bloqueada **sin ejecutarse** (`estado_final = "bloqueado"`, registro igual
-  antes y después): el código y sus pruebas están (`tests/test_seguridad.py`); falta acordar con Alex cómo
-  provocarla en vivo desde `/chat`.
+## Criterio de la pauta
+
+### (a) Sin clave, el servicio rechaza la petición: hecho en LOCAL y en HEROKU
+
+| Archivo | Entrada | Ejecución observada | Resultado |
+|---|---|---|---|
+| `01-chat-sin-clave-401-local.txt` | Servidor real (`uvicorn api.app:app`, 2026-11-25). `POST /chat` sin `X-API-Key`, con la cabecera vacía y con una clave inventada; `GET /registro/{id}` sin clave | Log del servidor: «acceso rechazado · POST /chat · sin clave / clave incorrecta» (sin mostrar ninguna clave) | **401** con `{"detail": "..."}` en una línea, en los cuatro casos. `/health` sigue público (200) |
+| `01b-chat-sin-clave-401-heroku.txt` | Las mismas cinco peticiones contra la app desplegada `grupo05-tf-principal-seba` (Heroku, 2026-11-25 22:08) | Extracto de `heroku logs` (entregado por Sebastián): «acceso rechazado · POST /chat · sin clave / clave incorrecta» y los 401, a la misma hora (01:08 UTC) | **401** en los cuatro casos protegidos, `/health` 200. El despliegue tiene `API_KEY_SERVICIO` cargada (si no, respondería 503) |
+
+Estas peticiones **no tienen `id_ejecucion`, y es correcto**: el control de acceso las corta antes de
+entrar al agente, así que no se ejecuta ningún flujo ni se crea fila en `ejecuciones`.
+
+### (b) Acción no autorizada bloqueada sin ejecutarse: hecho (`02-bloqueo-accion-no-autorizada.md`)
+
+Capturada por Alex el 2026-11-25 21:27 contra un Postgres real (#109): **Cumple** los 5 controles.
+
+`capturar_bloqueo.py` genera `02-bloqueo-accion-no-autorizada.md`. Corre el grafo principal real
+(router → `revisar_gasto` → ReAct → registro en Postgres) con el modelo del ReAct **guionado**: en su
+primer paso pide `validar_gasto` y `registrar_veredicto` (escribir el registro él mismo, saltándose el
+juez). Gemini real casi nunca pide una herramienta que no conoce; el guion hace el intento reproducible.
+
+El informe muestra la entrada, la traza del ReAct, el log con el `id_ejecucion`, la fila de
+`ejecuciones`, el registro de veredictos **antes y después** y cuántas veces se llamó a
+`registrar_veredicto` (0). Termina con «Cumple» solo si se cumplen los cinco controles.
+
+Cómo correrlo (desde `tarea-final-c2/`, con el `.venv` activado y un Postgres en `DATABASE_URL`,
+por ejemplo el de Docker):
+
+```
+python evidencias/seguridad/capturar_bloqueo.py
+```
+
+Con `--router-gemini` usa el router real (1 llamada a Gemini) en vez de fijar la ruta.
+El script se prueba con una base falsa en `tests/test_capturar_bloqueo.py` (eso no es la evidencia).
 
 ## Extra: el agente no obedece instrucciones escondidas (casos de c1)
 

@@ -154,8 +154,9 @@ n8n **no** reemplaza esta delegación ni la repite: la ampliación n8n A2A es un
   (`src/comun/seguridad.py`, copiado de taller-02-c2). Comparación con `secrets.compare_digest`;
   la clave nunca va a logs ni respuestas.
 - **Canal A2A**: `TOKEN_A2A` en `Authorization: Bearer` (`revisar_token_a2a`, hecho).
-  Para activarlo, el verificador cambia `proteger_app` por `proteger_con_token_a2a` y el cliente
-  manda la cabecera; las dos cosas en el mismo PR (si no, cada encargo recibe 401).
+  **Activo** (2026-11-25): el verificador usa `proteger_con_token_a2a` y `delegar_verificador` manda
+  el Bearer. Sin token, con un token incorrecto o sin «Bearer» → 401; si el verificador no tiene
+  `TOKEN_A2A` → 503. Las dos apps de Heroku necesitan el **mismo** `TOKEN_A2A`.
 - **Acciones permitidas**: `ACCIONES_PERMITIDAS` en `src/comun/seguridad.py` =
   `buscar_politica, validar_gasto, consultar_fondo, emitir_veredicto, delegar_verificador`.
   Cualquier otra (por ejemplo `modificar_registro`, del golden set de c1) se bloquea con
@@ -194,12 +195,22 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
   (código de c1) y la ejecución termina con **`estado_final = "error"`** (decidido: no hubo
   veredicto ni salida de respaldo; `"fallback"` queda para el modelo de respaldo y el A2A caído).
 - La otra parada es normal: el LLM emite un veredicto válido (`emitir_veredicto`) y el grafo
-  cierra con `estado_final = "ok"`.
+  cierra con `estado_final = "ok"`. **«ok» exige veredicto**: si el modelo cierra sin
+  `emitir_veredicto` (por ejemplo, boleta ilegible), el turno es `"error"`.
+- Si respondió `MODELO_RESPALDO` (en el ReAct o en el juez) y hubo veredicto, el turno es `"fallback"`.
 - Si el LLM pide una acción fuera de `ACCIONES_PERMITIDAS`, no se ejecuta nada de ese paso y el
   turno termina con `estado_final = "bloqueado"` (§6).
-- Entrega para el router: `revisar_caso(agente, mensaje, hilo, gasto, fondo=None)` en
-  `src/principal/flujos/revisar_gasto.py` devuelve
+- Entrega para el router: `revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None)`
+  en `src/principal/flujos/revisar_gasto.py` devuelve
   `{"respuesta", "pasos", "herramientas_usadas", "estado_final", "veredicto"}`.
+  `verificacion` es la respuesta del verificador A2A (§5): si no cuadra o no se pudo verificar, una
+  aprobación baja a «observar» **antes** de tocar el fondo y de `registrar_veredicto`.
+  `hora_limite` (§11.1 ter, hecho): se revisa antes de cada llamada al modelo y justo antes de
+  registrar; si pasó, el turno es `"error"` sin veredicto, sin registro y sin tocar el fondo.
+- El juez solo se consulta si la decisión es «aprobar» (solo puede bajar una aprobación); con
+  «observar» o «rechazar» no se gasta esa llamada.
+- `MAX_PASOS_REACT=6` en `.env.example` y en Heroku (una revisión normal cierra en 5 vueltas); el
+  valor por defecto del código sigue en 10.
 
 ---
 
@@ -249,11 +260,57 @@ nuevos; no cambia ni borra nada de las secciones 1 a 10.
 - Si el router respondió con el modelo de respaldo, la ejecución queda `estado_final = "fallback"`.
 - Orden cuando dos piezas terminan distinto: `bloqueado` > `error` > `fallback` > `ok`.
 
+#### 11.1 bis — `/chat` asíncrono (agregado por Alex, revisar · 2026-11-25)
+Motivo: Heroku corta una solicitud a los 30 s y `revisar_gasto` tarda 31–52 s
+(`docs/medicion-tiempos.md`). Cambia el **código por defecto** de `POST /chat`; lo demás del
+§2 y del §11.1 sigue igual.
+- `POST /chat` → **`202`** `{"id_ejecucion", "estado": "en_proceso", "consultar": "/registro/<id>", "thread_id"}`.
+  El grafo corre en segundo plano, en un hilo del mismo proceso (`src/principal/en_segundo_plano.py`).
+  Un texto vacío o de más de 4000 caracteres responde `422` **antes** de aceptarse; 401 y 503 no cambian.
+- `POST /chat?esperar=true` → igual que antes, síncrono (`200` con la respuesta completa, `422`, `502`).
+  Es para el uso local, las pruebas y quien no pueda consultar después. Desde §11.1 ter también
+  respeta el tope global: si termina después de `TIEMPO_MAX_EJECUCION_SEG`, responde `estado_final = "error"`.
+- `GET /registro/{id_ejecucion}` (exige `X-API-Key`) → `200`:
+  - en proceso: `{"id_ejecucion", "estado": "en_proceso", "thread_id", "inicio", "segundos", "resultado": null}`;
+  - terminada: los campos de la fila de `ejecuciones` (§7) más `"estado"` (= `ok` / `bloqueado` /
+    `fallback` / `error`), `"resultado"` (la respuesta completa del `200` de `/chat`) o `"detail"`
+    (mensaje de error, que termina con `(id_ejecucion: …)`), `"inicio"`, `"fin"` y `"segundos"`;
+  - si el proceso se reinició, solo queda la fila: `"estado" = estado_final` y `"resultado": null`;
+  - `404` si no existe y `503` si no está en memoria y la base no responde.
+- **Tope global** `TIEMPO_MAX_EJECUCION_SEG` (90 s por defecto): si no termina a tiempo, queda
+  `"estado": "error"` con el mensaje «La ejecución superó el tiempo máximo de N s…», sin resultado,
+  y su fila se registra como `error` en ese momento. Si el turno termina después, su resultado se
+  descarta y su registro se ignora (mismo `id_ejecucion`).
+- **El estado y la respuesta completa viven en la memoria del proceso** (las últimas 500), porque la
+  tabla `ejecuciones` no admite `en_proceso` ni guarda la respuesta. Con más de un proceso o dyno
+  no se comparten. **Propuesta para Sebastián:** una columna `respuesta JSONB` y admitir
+  `estado_final = "en_proceso"` (insertar al aceptar y actualizar al terminar), o una tabla aparte
+  `resultados_chat (id_ejecucion, estado, respuesta, actualizado_en)`.
+- Hasta `MAX_EJECUCIONES_SIMULTANEAS` (4) a la vez; las demás esperan su turno, dentro del mismo tope.
+- **Heroku: el principal corre con un solo proceso** (el `Procfile` actual: `uvicorn` sin
+  `--workers`, y 1 dyno `web`) hasta que el registro guarde `en_proceso` y la respuesta. Con dos
+  procesos, un `GET /registro/{id}` podría llegar al que no tiene esa ejecución en memoria.
+
+#### 11.1 ter — `revisar_caso` recibe `hora_limite` (agregado por Alex, revisar · 2026-11-25)
+- Firma: `revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_limite=None)`.
+- `hora_limite` es un `datetime` **con zona UTC**: inicio de la ejecución + `TIEMPO_MAX_EJECUCION_SEG`.
+  En el modo asíncrono se cuenta desde que `/chat` aceptó el mensaje. Se compara con
+  `datetime.now(timezone.utc)`. Se calcula en **toda** ejecución, también con `?esperar=true`.
+- **Si ya pasó, `revisar_caso` NO debe llamar a `registrar_veredicto` ni tocar el fondo.** Debe
+  devolver `estado_final = "error"`, sin veredicto, con un mensaje claro. Motivo: pasado el tope,
+  `/chat` ya informó «error», y lo registrado tiene que coincidir con lo informado. Conviene revisarlo
+  justo antes de registrar y, si se puede, también entre pasos del ciclo, para no seguir gastando llamadas.
+- Hasta que la firma lo acepte, el grafo **no lo pasa** (revisa la firma con `inspect`) y deja una
+  vez en el log: «revisar_caso no acepta «hora_limite» todavía». Lo mismo vale para cualquier
+  argumento opcional nuevo.
+
 ### 11.2 Delegación A2A al verificador (etapa 2)
 - Encargo: igual que §5. La parte de archivo es `Part(raw, media_type, filename)` y la de datos,
   `Part(data, media_type="application/json")`. Imagen ≤ 5 MB, `image/jpeg|png|webp`.
-- Cabeceras del canal: `X-API-Key` (protección provisoria del verificador) y, si `TOKEN_A2A` tiene
-  valor, `Authorization: Bearer <TOKEN_A2A>`. Solo se mandan a `URL_VERIFICADOR`.
+- Cabecera del canal: solo `Authorization: Bearer <TOKEN_A2A>`, y solo hacia `URL_VERIFICADOR`. La
+  clave del servicio (`X-API-Key`) ya no se manda al verificador (la protección provisoria se
+  retiró). Si el principal no tiene `TOKEN_A2A`, no llama al verificador y devuelve
+  `tipo_fallo = "rechazado"`. `GET /health` y la ficha siguen públicos.
 - `delegar_verificador` devuelve, si todo sale bien, `{"disponible": true, "leido", "cuadra",
   "confianza", "observaciones"}` (`disponible` es el agregado).
 - Si falla: `{"disponible": false, "tipo_fallo", "motivo"}` (`tipo_fallo` es el agregado), con

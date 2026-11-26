@@ -10,6 +10,7 @@ from src.principal import router
 from src.principal.flujos import consulta_politica as modulo_consulta
 from src.principal.flujos import revisar_gasto as modulo_react
 from tests.conftest import CLAVE_DE_PRUEBA
+from tests.test_react_mcp import revisar_gasto  # noqa: F401  (fixture: ReAct con registro en memoria)
 
 GASTO = {
     "id": "G-0101", "fecha_gasto": "2026-10-06", "fecha_rendicion": "2026-10-09", "monto": 7800,
@@ -113,8 +114,8 @@ def test_revisar_gasto_sin_revisar_caso_termina_en_error(ruta_fija, filas, monke
 def _react_falso(monkeypatch, decision="aprobar", estado_final="ok"):
     recibido = {}
 
-    def revisar_caso(agente, mensaje, hilo, gasto, fondo=None):
-        recibido.update(mensaje=mensaje, hilo=hilo, gasto=gasto)
+    def revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_limite=None):
+        recibido.update(mensaje=mensaje, hilo=hilo, gasto=gasto, verificacion=verificacion, hora_limite=hora_limite)
         return {
             "respuesta": f"Decisión: {decision}.", "pasos": 3, "estado_final": estado_final,
             "herramientas_usadas": ["buscar_politica", "validar_gasto", "emitir_veredicto"],
@@ -259,12 +260,71 @@ def test_chat_falla_del_router_responde_502_con_id(cliente, monkeypatch, filas):
         raise RuntimeError("503 UNAVAILABLE")
 
     monkeypatch.setattr(router, "clasificar", falla)
-    respuesta = cliente.post("/chat", json={"texto": "hola"}, headers=CABECERAS)
+    respuesta = cliente.post("/chat?esperar=true", json={"texto": "hola"}, headers=CABECERAS)
     assert respuesta.status_code == 502 and "id_ejecucion:" in respuesta.json()["detail"]
     assert filas[0]["ruta"] == "sin_ruta" and filas[0]["estado_final"] == "error"
 
 
 def test_chat_sin_thread_id_crea_uno(cliente, ruta_fija, filas):
     ruta_fija("fuera_de_alcance")
-    datos = cliente.post("/chat", json={"texto": "hola"}, headers=CABECERAS).json()
-    assert datos["thread_id"] and datos["id_ejecucion"]
+    datos = cliente.post("/chat?esperar=true", json={"texto": "hola"}, headers=CABECERAS).json()
+    assert datos["thread_id"] and datos["id_ejecucion"] and datos["ruta"] == "fuera_de_alcance"
+
+
+def test_boleta_que_no_cuadra_chat_y_registro_dicen_observar(ruta_fija, filas, monkeypatch, revisar_gasto):  # noqa: F811
+    """Punta a punta con el ReAct real de Matías (LLM guionado): el modelo propone aprobar, el
+    verificador dice que el monto no cuadra, y tanto /chat como el registro quedan en «observar»."""
+    from tests.test_revisar_gasto_c2 import _guion_aprobar_gs01
+    from tests.test_seguridad import LLMFalso
+
+    turno, pasos = _guion_aprobar_gs01()
+    monkeypatch.setattr(revisar_gasto, "obtener_llm", lambda: LLMFalso(pasos))
+    monkeypatch.setattr(modulo_grafo, "_AGENTE_REACT", None)  # compila el ReAct con el LLM guionado
+    ruta_fija("revisar_gasto")
+    no_cuadra = {"disponible": True, "leido": {"monto": 9800}, "confianza": 0.9, "observaciones": "",
+                 "cuadra": {"monto": "no", "fecha": "sí", "rut_emisor": "sí", "folio": "sí", "categoria": "sí"}}
+    llamadas = _verificador_falso(monkeypatch, no_cuadra)
+    gasto = {**turno["gasto"], "rut_emisor": "11.111.111-1", "folio": "000123"}
+
+    salida = _ejecutar("Revisa este gasto.", gasto=gasto, imagen=IMAGEN)
+
+    assert len(llamadas) == 1 and salida["hubo_a2a"] is True
+    assert salida["veredicto"]["decision"] == "observar"
+    assert revisar_gasto.registros_de_prueba == [(gasto["id"], "observar")]  # no «aprobar»
+    assert filas[0]["ruta"] == "revisar_gasto"
+
+
+def test_revisar_caso_recibe_la_hora_limite_de_la_ejecucion(ruta_fija, filas, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setenv("TIEMPO_MAX_EJECUCION_SEG", "60")
+    ruta_fija("revisar_gasto")
+    recibido = _react_falso(monkeypatch)
+    antes = datetime.now(timezone.utc)
+    _ejecutar("Revisa este gasto:\n" + json.dumps(GASTO))
+    hora = recibido["hora_limite"]
+    assert hora.tzinfo is not None  # hora de pared en UTC, comparable con datetime.now(timezone.utc)
+    assert antes + timedelta(seconds=58) <= hora <= datetime.now(timezone.utc) + timedelta(seconds=60)
+
+
+def test_revisar_caso_sin_hora_limite_no_rompe_el_grafo_y_avisa_una_vez(ruta_fija, filas, monkeypatch, caplog):
+    """Si la firma de Matías todavía no acepta hora_limite, se llama sin él y queda un aviso."""
+    monkeypatch.setattr(modulo_grafo, "_AVISADOS", set())
+    ruta_fija("revisar_gasto")
+    llamadas = []
+
+    def revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None):  # versión sin hora_limite
+        llamadas.append(verificacion)
+        return {"respuesta": "Decisión: observar.", "pasos": 2, "estado_final": "ok", "herramientas_usadas": [],
+                "veredicto": {"decision": "observar", "motivo": "x", "politica_sugerida": "P02",
+                              "categoria_sugerida": "Peaje", "cuenta_sugerida": "CTA-6100"}}
+
+    monkeypatch.setattr(modulo_react, "revisar_caso", revisar_caso, raising=False)
+    monkeypatch.setattr(modulo_grafo, "_agente_react", lambda modulo, checkpointer: object())
+    with caplog.at_level("WARNING", logger="tarea_final"):
+        primera = _ejecutar("Revisa este gasto:\n" + json.dumps(GASTO))
+        segunda = _ejecutar("Revisa este gasto:\n" + json.dumps(GASTO))
+    assert primera["veredicto"]["decision"] == segunda["veredicto"]["decision"] == "observar"
+    assert len(llamadas) == 2
+    avisos = [r for r in caplog.records if "no acepta «hora_limite»" in r.getMessage()]
+    assert len(avisos) == 1
