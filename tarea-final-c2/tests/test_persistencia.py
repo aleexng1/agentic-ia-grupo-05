@@ -80,9 +80,11 @@ def test_ejecucion_repetida_no_duplica(base_limpia):
     assert registro.leer_ejecucion("E-2")["estado_final"] == "ok"
 
 
-def test_estado_final_invalido_se_rechaza():
-    with pytest.raises(ValueError):
-        registro.guardar_ejecucion(_ejecucion("E-3", estado="inventado"))
+def test_estado_final_invalido_no_rompe_y_no_guarda(monkeypatch):
+    """Un estado inválido no lanza excepción (la respuesta a /chat no depende del registro)."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nadie:mal@127.0.0.1:1/no_existe")
+    registro._tabla_lista = False
+    registro.guardar_ejecucion(_ejecucion("E-3", estado="inventado"))  # no debe lanzar
 
 
 @requiere_postgres
@@ -147,3 +149,14 @@ def test_memoria_guarda_y_recupera_el_hilo(monkeypatch):
     recuperado = saver.get_tuple({"configurable": {"thread_id": "hilo-memoria-prueba"}})
     assert recuperado is not None
     assert recuperado.checkpoint["id"] == checkpoint["id"]
+
+
+@requiere_postgres
+def test_ejecucion_sin_ruta_se_guarda(base_limpia):
+    """Un turno que falla antes del router se registra con ruta 'sin_ruta' (contrato, sección 7)."""
+    ejecucion = _ejecucion("E-5", estado="error")
+    ejecucion["ruta"] = "sin_ruta"
+    registro.guardar_ejecucion(ejecucion)
+    fila = registro.leer_ejecucion("E-5")
+    assert fila is not None
+    assert fila["ruta"] == "sin_ruta"

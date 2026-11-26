@@ -13,6 +13,9 @@ from src.comun import config  # noqa: F401
 # Modelo y temperatura fijos para que los resultados sean reproducibles (igual que en c1).
 MODELO_DEL_CURSO = "gemini-3.5-flash-lite"
 TEMPERATURA = 0
+# Límite por llamada a Gemini y reintentos antes de dar la falla (Heroku corta a los 30 s por request).
+TIMEOUT_MODELO_SEG = 20
+REINTENTOS_MODELO = 1
 
 
 def obtener_llm():
@@ -30,7 +33,9 @@ def obtener_llm():
         )
     if not os.getenv("GOOGLE_API_KEY", "").strip():
         raise RuntimeError("Falta GOOGLE_API_KEY en .env: pega tu clave de Google AI Studio.")
-    return ChatGoogleGenerativeAI(model=modelo, temperature=TEMPERATURA)
+    return ChatGoogleGenerativeAI(
+        model=modelo, temperature=TEMPERATURA, timeout=TIMEOUT_MODELO_SEG, max_retries=REINTENTOS_MODELO
+    )
 
 
 def obtener_llm_con_respaldo(herramientas: list | None = None):
@@ -51,7 +56,9 @@ def obtener_llm_con_respaldo(herramientas: list | None = None):
     modelo_respaldo = os.getenv("MODELO_RESPALDO", "").strip()
     if not modelo_respaldo:
         return principal.bind_tools(herramientas) if herramientas else principal
-    respaldo = ChatGoogleGenerativeAI(model=modelo_respaldo, temperature=TEMPERATURA)
+    respaldo = ChatGoogleGenerativeAI(
+        model=modelo_respaldo, temperature=TEMPERATURA, timeout=TIMEOUT_MODELO_SEG, max_retries=REINTENTOS_MODELO
+    )
     if herramientas:
         return principal.bind_tools(herramientas).with_fallbacks(
             [respaldo.bind_tools(herramientas)]

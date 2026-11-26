@@ -95,8 +95,8 @@ def url_postgres() -> str:
 
 
 def conectar_postgres() -> psycopg.Connection:
-    """Abre una conexión a Postgres con DATABASE_URL."""
-    return psycopg.connect(url_postgres())
+    """Abre una conexión a Postgres con DATABASE_URL. Corta a los 10 s si la base no responde."""
+    return psycopg.connect(url_postgres(), connect_timeout=10)
 
 
 # ---------------------------------------------------------------------------
@@ -105,12 +105,14 @@ def conectar_postgres() -> psycopg.Connection:
 
 ESTADOS_FINALES = ("ok", "bloqueado", "fallback", "error")
 RUTAS = ("consulta_politica", "revisar_gasto", "fuera_de_alcance")
+# "sin_ruta": el turno falló antes de que el router eligiera ruta (docs/contratos.md, sección 7).
+RUTAS_REGISTRADAS = RUTAS + ("sin_ruta",)
 
 _ESQUEMA_EJECUCIONES = f"""
 CREATE TABLE IF NOT EXISTS ejecuciones (
     id_ejecucion        TEXT PRIMARY KEY,
     fecha               TIMESTAMPTZ NOT NULL,
-    ruta                TEXT NOT NULL CHECK (ruta IN {RUTAS!r}),
+    ruta                TEXT NOT NULL CHECK (ruta IN {RUTAS_REGISTRADAS!r}),
     pasos               INTEGER NOT NULL,
     herramientas_usadas JSONB NOT NULL,
     hubo_a2a            BOOLEAN NOT NULL,
@@ -127,10 +129,18 @@ _tabla_lista = False
 
 
 def crear_tabla_ejecuciones() -> None:
-    """Crea la tabla `ejecuciones` en Postgres si no existe. Se puede llamar varias veces."""
+    """Crea la tabla `ejecuciones` en Postgres si no existe. Se puede llamar varias veces.
+
+    Si la tabla ya existía con el CHECK viejo (sin "sin_ruta"), lo reemplaza. Postgres nombra
+    así la restricción de una columna con CHECK inline.
+    """
     global _tabla_lista
     with conectar_postgres() as conexion:
         conexion.execute(_ESQUEMA_EJECUCIONES)
+        conexion.execute("ALTER TABLE ejecuciones DROP CONSTRAINT IF EXISTS ejecuciones_ruta_check")
+        conexion.execute(
+            f"ALTER TABLE ejecuciones ADD CONSTRAINT ejecuciones_ruta_check CHECK (ruta IN {RUTAS_REGISTRADAS!r})"
+        )
     _tabla_lista = True
 
 
@@ -141,9 +151,9 @@ def guardar_ejecucion(ejecucion: dict) -> None:
     Si la base no responde, deja una línea de log de error y NO rompe la respuesta de /chat.
     Si el id ya existe, no duplica la fila.
     """
-    if ejecucion.get("estado_final") not in ESTADOS_FINALES:
-        raise ValueError(f"estado_final no válido: {ejecucion.get('estado_final')!r}")
     try:
+        if ejecucion.get("estado_final") not in ESTADOS_FINALES:
+            raise ValueError(f"estado_final no válido: {ejecucion.get('estado_final')!r}")
         if not _tabla_lista:
             crear_tabla_ejecuciones()
         fila = {c: ejecucion[c] for c in _COLUMNAS_EJECUCION}
