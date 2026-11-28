@@ -56,7 +56,32 @@ por el saldo actual del fondo FR-001 (RG-08) y con los campos obligatorios compl
 Igual a lo esperado de GS-01 (aprobar / P02 / Peaje / CTA-6100). El ReAct pidió `consultar_fondo`
 en Heroku y la revisión terminó con veredicto en 6,8 s.
 
-Lectura honesta: el registro guarda qué herramientas se usaron, pero no la observación de cada
-una. Que el MCP respondió bien se apoya en que el turno terminó `ok`, en que el motivo cita el
-saldo de FR-001 (RG-08) y en que, después del arreglo, Sebastián ya no ve `libpython` en los logs
-de Heroku (2026-11-28 18:35).
+## Log de Heroku de esta ejecución (entregado por Sebastián)
+
+```
+2026-11-28 23:42:26 INFO  chat · 31d95d09-… · aceptado en segundo plano (tope 90 s)
+2026-11-28 23:42:33 INFO  ejecución 31d95d09-… · ruta=revisar_gasto · estado=ok · 6763 ms · a2a=False · herramientas=buscar_politica,consultar_fondo,validar_gasto,emitir_veredicto
+2026-11-28 23:42:33 INFO  chat · 31d95d09-… · «Revisa este gasto rendido.» → revisar_gasto
+```
+
+Mismo `id_ejecucion`, misma duración (6763 ms) y mismas herramientas que el registro. No aparece
+ningún error de `consultar_fondo` ni de `libpython`.
+
+## La herramienta sola en Heroku (entregado por Sebastián)
+
+Sebastián también llamó a `consultar_fondo` directamente en Heroku, con un fondo que existe y uno
+que no:
+
+```
+{"id_fondo": "FR-020", "responsable": "Jefatura de Tiendas (ficticia)", "saldo_inicial": 20000, "saldo_actual": 20000, "gastos_aprobados": []}
+ToolException: consultar_fondo (MCP): El fondo 'FR-999' no existe. Fondos ficticios disponibles: FR-001, FR-020, FR-050.
+```
+
+- **FR-020:** el servidor MCP arranca en Heroku y devuelve el `EstadoFondo` completo.
+- **FR-999:** error claro de una línea, sin saldo inventado, igual que en la corrida local
+  (`01-servidor-y-herramientas.txt`).
+
+Lectura honesta: el registro y el log guardan qué herramientas se usaron, pero no la observación de
+cada una dentro del ReAct. Que el MCP respondió bien en esta ejecución se apoya en que el turno
+terminó `ok`, en que el motivo cita el saldo de FR-001 (RG-08), en que el log no muestra errores y
+en que la herramienta sola responde bien en Heroku (arriba).
