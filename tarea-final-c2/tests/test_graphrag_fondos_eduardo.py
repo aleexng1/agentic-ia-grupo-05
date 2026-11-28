@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from copy import deepcopy
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -12,14 +13,19 @@ from neo4j.exceptions import ServiceUnavailable
 
 from src.comun.errores import ErrorDeServicio
 from src.conocimiento.grafo import cargar_grafo as carga, conexion, fondos
+from src.conocimiento.grafo.catalogo import RUTA_CATALOGO, ErrorCatalogo, leer_catalogo
 from src.conocimiento.grafo.prototipo_fondos import migrar
 from src.conocimiento.rag.cargar_indice import RUTA_POLITICA, _preparar_documentos
 from src.principal.flujos import consulta_politica as flujo
 from tests.conftest import CLAVE_DE_PRUEBA
-from tests.test_grafo import filas, ruta_fija  # noqa: F401
+from tests.test_grafo import filas  # noqa: F401
 
 DESTINO = "neo4j+s://neo4j.invalid:7687/neo4j"
-PREGUNTA = "¿Qué recorrido conecta FR-020 con el tope P03:hotel y cómo se compara con su saldo inicial ficticio?"
+PREGUNTA = "¿Le alcanza el fondo FR-020 a su responsable para una noche de hotel en un viaje externo (P03)?"
+SUPUESTO = (
+    "fondos_ficticios.json dice «Jefatura de Tiendas (ficticia)»; para el caso la ejerce "
+    "un Jefe de tienda (nivel Jefatura), único cargo de Tiendas del catálogo."
+)
 NODO = {
     "etiquetas": ["Grupo05C2GraphRAGFondoPropuesto"],
     "propiedades": {
@@ -32,7 +38,8 @@ ARISTA = {
     "tipo": "FONDO_VINCULADO_A_CARGO_PROPUESTO",
     "propiedades": {
         "proyecto": "grupo05-tarea-final-c2-graphrag-fondos-propuesta-1",
-        "estado": "propuesta_academica_pendiente_de_aprobacion",
+        "estado": "supuestos_organizacionales_confirmados_para_el_caso",
+        "supuesto": SUPUESTO,
     },
     "origen_proyecto": "grupo05-tarea-final-c2-graphrag-fondos-propuesta-1",
     "origen": "FR-020",
@@ -41,7 +48,7 @@ ARISTA = {
     "etiquetas_destino": ["Grupo05C2GraphRAG", "Cargo"],
 }
 CAMINO = {
-    "fondo": "FR-020", "cargo_id": "cargo:jefe-de-tienda", "cargo": "Jefe de tienda",
+    "fondo": "FR-020", "supuesto": SUPUESTO, "cargo_id": "cargo:jefe-de-tienda", "cargo": "Jefe de tienda",
     "nivel_id": "nivel:jefatura", "nivel": "Jefatura", "categoria_id": "P03:hotel",
     "tope_id": "tope:POL-RG-01:1.6:P03:hotel", "tope_clp": 325000,
     "fuente": "datos/politica_ficticia.md#P03", "documento": "POL-RG-01", "version": "1.6",
@@ -53,11 +60,15 @@ CAMINO = {
 
 @pytest.fixture
 def catalogo():
-    return fondos._catalogo_v1()
+    return leer_catalogo(str(RUTA_CATALOGO))
 
 
 @pytest.fixture
 def inventario(catalogo):
+    return _inventario(catalogo)
+
+
+def _inventario(catalogo):
     nodos, aristas = carga._filas(catalogo)
     huella = hashlib.sha256(json.dumps(catalogo.model_dump(), sort_keys=True).encode()).hexdigest()
     return [
@@ -132,8 +143,10 @@ def test_graph_agrega_recorrido_que_no_da_rag_documental(habilitado, neo4j, serv
     assert grafo["herramientas_usadas"] == ["recorrido_fondo", "buscar_politica"]
     assert "$325.000 CLP por documento" in solo_rag["respuesta"] and "FR-020" not in solo_rag["respuesta"]
     assert solo_rag["respuesta"] in grafo["respuesta"]
-    assert "FR-020 → Jefe de tienda → Jefatura → P03:hotel → Tope" in grafo["respuesta"]
+    assert "FR-020 (Jefatura de Tiendas; para el caso, Jefe de tienda) → Jefatura → P03:hotel → Tope" in grafo["respuesta"]
     assert "supera el saldo inicial ficticio de $20.000" in grafo["respuesta"]
+    assert "no equivale necesariamente al costo de una noche" in grafo["respuesta"]
+    assert SUPUESTO in grafo["respuesta"]
     assert "no es el saldo actual" in grafo["respuesta"] and "no autoriza un gasto" in grafo["respuesta"]
     assert grafo["fuentes"] == ["datos/politica_ficticia.md#P03", "datos/fondos_ficticios.json"]
     assert "veredicto" not in grafo
@@ -150,7 +163,7 @@ def test_fondo_sin_vinculo(habilitado, neo4j, servicios):
     _, _, tx, rag = servicios
     res = flujo.responder_consulta("¿Qué vínculo tiene FR-001 con Jefe de tienda y el tope P03:hotel?", "hilo")
     assert "No existe un vínculo propuesto" in res["respuesta"] and res["fuentes"] == []
-    assert [llamada.args[0] for llamada in tx.run.call_args_list] == [fondos._NODOS, fondos._VINCULOS]
+    tx.run.assert_not_called()
     rag.invoke.assert_not_called()
 
 
@@ -177,7 +190,7 @@ def test_cargo_incompatible_no_se_sustituye(habilitado, servicios):
     assert resultado == {
         "respuesta": "El cargo solicitado es incompatible con el vínculo organizacional propuesto para FR-020.",
         "fuentes": [],
-        "herramientas_usadas": [],
+        "herramientas_usadas": ["recorrido_fondo"],
     }
     servicios[0].assert_not_called()
     servicios[3].invoke.assert_not_called()
@@ -193,8 +206,10 @@ def test_adaptador_directo_reconoce_ambiguedad(habilitado, servicios):
     (fondos._NODOS, [{**NODO, "propiedades": {**NODO["propiedades"], "fuente": "otra"}}], "extensión"),
     (fondos._VINCULOS, [ARISTA, ARISTA], "extensión"),
     (fondos._VINCULOS, [{**ARISTA, "destino": "cargo:analista-de-operaciones"}], "extensión"),
+    (fondos._VINCULOS, [{**ARISTA, "propiedades": {**ARISTA["propiedades"], "supuesto": "Otro"}}], "extensión"),
     (carga._INVENTARIO, [], "inventario"),
     (fondos._RECORRIDO, [], "recorrido íntegro esperado"),
+    (fondos._RECORRIDO, [{**CAMINO, "supuesto": "Otro"}], "recorrido íntegro esperado"),
     (fondos._RECORRIDO, [{**CAMINO, "fuente": "otra"}], "recorrido íntegro esperado"),
     (fondos._RECORRIDO, [{**CAMINO, "tope_clp": 325000.0}], "recorrido íntegro esperado"),
 ])
@@ -221,11 +236,15 @@ def test_caida_neo4j_no_inventa_resultados(habilitado, servicios):
 
 
 @pytest.mark.parametrize("caida", [False, True])
-def test_chat_preserva_contrato_e_id_ejecucion(habilitado, neo4j, servicios, ruta_fija, filas, monkeypatch, caida):
+def test_chat_preserva_contrato_e_id_ejecucion(habilitado, neo4j, servicios, filas, monkeypatch, caida):
     from api.app import app
-    from src.principal import grafo
+    from src.principal import grafo, router
 
-    ruta_fija("consulta_politica")
+    clasificador = Mock()
+    clasificador.with_structured_output.return_value.invoke.return_value = {
+        "ruta": "consulta_politica", "motivo": "Pregunta hipotética sin gasto para revisar.",
+    }
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", clasificador)])
     monkeypatch.setattr(grafo, "_GRAFO", grafo.construir_grafo())
     if caida:
         servicios[0].side_effect = ServiceUnavailable()
@@ -233,6 +252,9 @@ def test_chat_preserva_contrato_e_id_ejecucion(habilitado, neo4j, servicios, rut
         "/chat?esperar=true", json={"texto": PREGUNTA}, headers={"X-API-Key": CLAVE_DE_PRUEBA},
     )
     cuerpo = respuesta.json()
+    mensajes, = clasificador.with_structured_output.return_value.invoke.call_args.args
+    assert PREGUNTA in mensajes[1].content
+    assert "imagen_adjunta=no" in mensajes[1].content and "gasto_estructurado_adjunto=no" in mensajes[1].content
     assert filas[0]["ruta"] == "consulta_politica"
     if caida:
         assert respuesta.status_code == 502
@@ -257,48 +279,125 @@ def test_rag_debe_recuperar_una_fuente_integra(habilitado, neo4j, servicios, alt
     assert not res["fuentes"] and "$325.000" not in res["respuesta"] and "$20.000" not in res["respuesta"]
 
 
-@pytest.mark.parametrize(("operacion", "instalada", "esperada", "escritura"), [
-    ("aplicar", False, True, migrar._ALTA),
-    ("revertir", True, False, migrar._BAJA),
-    ("aplicar", True, True, None),
-    ("revertir", False, False, None),
-    (None, True, True, None),
-])
-def test_migracion_aislada_y_repetible(
-    neo4j, catalogo, servicios, operacion, instalada, esperada, escritura,
-):
-    _, sesion, tx, _ = servicios
-    if not instalada:
-        neo4j[fondos._NODOS] = neo4j[fondos._VINCULOS] = []
-    leer = tx.run.side_effect
+@pytest.fixture
+def simular_transicion(servicios):
+    _, _, tx, _ = servicios
+    catalogos = migrar._catalogos()
+    base = _inventario(catalogos[1])
+    extension = {fondos._NODOS: [], fondos._VINCULOS: [], fondos._RECORRIDO: []}
 
     def ejecutar(consulta, **params):
-        if consulta == escritura:
-            neo4j[fondos._NODOS] = [NODO] if esperada else []
-            neo4j[fondos._VINCULOS] = [ARISTA] if esperada else []
-            return Mock()
-        return leer(consulta, **params)
+        if consulta in extension:
+            return Mock(**{"data.return_value": deepcopy(extension[consulta])})
+        if consulta == carga._INVENTARIO:
+            return Mock(**{"data.return_value": deepcopy(base)})
+        if consulta == migrar._BLOQUEO:
+            return Mock(**{"data.return_value": [{"bloqueados": 1}]})
+        if consulta == migrar._ACTUALIZAR_NODOS:
+            for fila in base:
+                if fila["tipo"] is None and fila["propiedades"]["huella"] == params["anterior"]:
+                    fila["propiedades"]["huella"] = params["nueva"]
+                    if {"Cargo", "Nivel"}.intersection(fila["etiquetas"]):
+                        fila["propiedades"]["origen_datos"] = params["estado"]
+        elif consulta == migrar._ACTUALIZAR_RELACIONES:
+            for fila in base:
+                if fila["tipo"] in ("TIENE_NIVEL", "PUEDE_RENDIR"):
+                    fila["propiedades"]["origen_datos"] = params["estado"]
+        elif consulta in (migrar._AGREGAR_ELEGIBILIDAD, migrar._QUITAR_ELEGIBILIDAD):
+            assert {(p["origen"], p["destino"]) for p in params["pares"]} == {
+                ("nivel:profesional", f"P03:{categoria}") for categoria in ("desayuno", "almuerzo", "cena", "hotel", "hostal")
+            }
+            for par in params["pares"]:
+                fila = {"etiquetas": None, "tipo": "PUEDE_RENDIR", "origen": par["origen"], "destino": par["destino"],
+                        "propiedades": {"proyecto": params["proyecto"], "origen_datos": params["estado"]}}
+                if consulta == migrar._AGREGAR_ELEGIBILIDAD:
+                    assert fila not in base
+                    base.append(fila)
+                else:
+                    base.remove(fila)
+        elif consulta in (migrar._ALTA, migrar._BAJA):
+            assert params["supuesto"] == SUPUESTO
+            assert params["fondo"] == "FR-020" and params["cargo"] == "cargo:jefe-de-tienda"
+            for clave, fila in [(fondos._NODOS, NODO), (fondos._VINCULOS, ARISTA), (fondos._RECORRIDO, CAMINO)]:
+                extension[clave] = [deepcopy(fila)] if consulta == migrar._ALTA else []
+        else:
+            pytest.fail("Consulta inesperada")
+        return Mock()
 
     tx.run.side_effect = ejecutar
-    assert migrar._migrar(catalogo, DESTINO, operacion, esperada) == {
-        "base_verificada": {"nodos": 24, "relaciones": 27}, "instalada": esperada, "cambio": escritura is not None,
+    return catalogos, base, extension
+
+
+def test_migracion_aislada_repetible_y_reversion_exacta(simular_transicion, servicios):
+    catalogos, base, extension = simular_transicion
+    _, sesion, tx, _ = servicios
+    original = deepcopy(base)
+    orden = lambda filas: sorted(json.dumps(f, sort_keys=True) for f in filas)
+    assert migrar._migrar(DESTINO, 1)["cambio"] is False
+    sesion.assert_called_with(database="neo4j", default_access_mode=READ_ACCESS)
+    assert migrar._migrar(DESTINO, 2, escribir=True, autorizado=True)["cambio"] is True
+    sesion.assert_called_with(database="neo4j", default_access_mode=WRITE_ACCESS)
+    assert orden(base) == orden(_inventario(catalogos[2]))
+    assert migrar._migrar(DESTINO, 2)["base"] == {"nodos": 24, "relaciones": 32}
+    assert migrar._migrar(DESTINO, 2, escribir=True, autorizado=True)["cambio"] is False
+    tx.commit.assert_called_once()
+    assert migrar._migrar(DESTINO, 1, escribir=True, autorizado=True)["cambio"] is True
+    assert base == original and not any(extension.values())
+    assert migrar._migrar(DESTINO, 1, escribir=True, autorizado=True)["cambio"] is False
+    assert tx.commit.call_count == 2
+
+
+@pytest.mark.parametrize("alteracion", ["huella", "sin_relacion", "extension_parcial", "base_v2_sola"])
+def test_inventario_alterado_rechazado_antes_de_escribir(simular_transicion, servicios, alteracion):
+    catalogos, base, extension = simular_transicion
+    if alteracion == "huella":
+        base[0]["propiedades"]["huella"] = "alterada"
+    elif alteracion == "sin_relacion":
+        base.pop()
+    elif alteracion == "extension_parcial":
+        extension[fondos._NODOS] = [NODO]
+    else:
+        base[:] = _inventario(catalogos[2])
+    with pytest.raises(conexion.ErrorGrafo, match="catálogo|inventario"):
+        migrar._migrar(DESTINO, 2, escribir=True, autorizado=True)
+    tx = servicios[2]
+    assert {llamada.args[0] for llamada in tx.run.call_args_list} <= {
+        carga._INVENTARIO, fondos._NODOS, fondos._VINCULOS,
     }
-    consultas = [llamada.args[0] for llamada in tx.run.call_args_list]
-    assert consultas.count(carga._INVENTARIO) == (2 if escritura else 1)
-    assert tx.commit.call_count == int(escritura is not None)
-    sesion.assert_called_once_with(database="neo4j", default_access_mode=WRITE_ACCESS if operacion else READ_ACCESS)
-
-
-def test_validacion_posterior_fallida_no_confirma_la_migracion(neo4j, catalogo, servicios):
-    _, _, tx, _ = servicios
-    neo4j[fondos._NODOS] = neo4j[fondos._VINCULOS] = []
-    neo4j[migrar._ALTA] = []
-    with pytest.raises(conexion.ErrorGrafo, match="no coincide"):
-        migrar._migrar(catalogo, DESTINO, "aplicar", True)
     tx.commit.assert_not_called()
+
+
+def test_validacion_posterior_fallida_no_confirma_la_migracion(simular_transicion, servicios):
+    _, sesion, tx, _ = servicios
+    ejecutar = tx.run.side_effect
+    tx.run.side_effect = lambda consulta, **params: Mock() if consulta == migrar._ALTA else ejecutar(consulta, **params)
+    with pytest.raises(conexion.ErrorGrafo, match="otro catálogo"):
+        migrar._migrar(DESTINO, 2, escribir=True, autorizado=True)
+    tx.commit.assert_not_called()
+    contexto = sesion.return_value.__enter__.return_value.begin_transaction.return_value
+    assert contexto.__exit__.call_args.args[0] is conexion.ErrorGrafo
 
 
 def test_revision_local_de_migracion_sin_driver(servicios, capsys):
     migrar.main(["--plan"])
-    assert json.loads(capsys.readouterr().out)["base_esperada"] == {"nodos": 24, "relaciones": 27}
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["v1"]["base"] == {"nodos": 24, "relaciones": 27}
+    assert plan["v1"]["huella"] == "be8457b2e4cc84d3607b14967b61cd4882a82c21671c2d63a0897c2147c7362d"
+    assert plan["v2"]["base"] == {"nodos": 24, "relaciones": 32}
+    assert plan["v2"]["extension"] == {"nodos": 1, "relaciones": 1}
+    servicios[0].assert_not_called()
+
+
+def test_cli_exige_autorizacion_y_destino_exactos(servicios):
+    with pytest.raises(SystemExit, match="2"):
+        migrar.main(["--aplicar", "--confirmar-destino", DESTINO])
+    with pytest.raises(SystemExit, match="1"):
+        migrar.main(["--revertir", "--autorizar-escritura", "--confirmar-destino", "bolt://otro.invalid:7687/neo4j"])
+    servicios[0].assert_not_called()
+
+
+def test_catalogo_invalido_no_contacta_neo4j(habilitado, servicios, monkeypatch):
+    monkeypatch.setattr(fondos, "leer_catalogo", Mock(side_effect=ErrorCatalogo("Catálogo inválido.")))
+    with pytest.raises(ErrorDeServicio, match="Catálogo inválido"):
+        flujo.responder_consulta(PREGUNTA, "hilo")
     servicios[0].assert_not_called()

@@ -71,7 +71,7 @@ def politica():
 
 def test_valida_catalogo_y_los_diez_topes_documentados(propuesta, politica):
     resultado = catalogo.validar_catalogo(propuesta, politica)
-    assert catalogo.conteos(resultado) == {"nodos": 24, "relaciones": 27}
+    assert catalogo.conteos(resultado) == {"nodos": 24, "relaciones": 32}
     assert {c.id: c.tope_clp for c in resultado.normativa.categorias} == {
         "P02:desayuno": 10000, "P02:almuerzo": 20000, "P02:cena": 45000,
         "P02:hotel": 445000, "P02:hostal": 295000,
@@ -79,9 +79,9 @@ def test_valida_catalogo_y_los_diez_topes_documentados(propuesta, politica):
         "P03:hotel": 325000, "P03:hostal": 265000,
     }
     assert all(c.fuente == f"datos/politica_ficticia.md#{c.id[:3]}" for c in resultado.normativa.categorias)
-    assert resultado.estado == catalogo.ESTADO_PROPUESTA
+    assert resultado.estado == catalogo.ESTADO_CONFIRMADO
     _, aristas = carga._filas(resultado)
-    assert all(r["origen_datos"] == catalogo.ESTADO_PROPUESTA for r in aristas["PUEDE_RENDIR"])
+    assert all(r["origen_datos"] == catalogo.ESTADO_CONFIRMADO for r in aristas["PUEDE_RENDIR"])
     assert all(r["origen_datos"] == "POL-RG-01" for r in aristas["TIENE_TOPE"])
 
 
@@ -139,6 +139,25 @@ def test_rechaza_referencias_invalidas(propuesta, politica, referencia):
         catalogo.validar_catalogo(propuesta, politica)
 
 
+@pytest.mark.parametrize(("campo", "valor", "mensaje"), [
+    ("id_fondo", "FR-999", "inexistente"),
+    ("cargo_id", "cargo:inexistente", "inexistente"),
+    ("id_fondo", "fr-020", "tipos"),
+    ("supuesto", "", "tipos"),
+    ("supuesto", "Sin responsable ni cargo", "supuesto"),
+])
+def test_rechaza_vinculo_invalido(propuesta, politica, campo, valor, mensaje):
+    propuesta["organizacion_ficticia"]["fondos_propuestos"][0][campo] = valor
+    with pytest.raises(catalogo.ErrorCatalogo, match=mensaje):
+        catalogo.validar_catalogo(propuesta, politica)
+
+
+def test_rechaza_elegibilidad_v2_incompleta(propuesta, politica):
+    propuesta["organizacion_ficticia"]["elegibilidad_propuesta"][1]["categorias"].remove("P03:hotel")
+    with pytest.raises(catalogo.ErrorCatalogo, match="requiere elegibilidad"):
+        catalogo.validar_catalogo(propuesta, politica)
+
+
 def test_rechaza_claves_json_duplicadas(monkeypatch):
     monkeypatch.setattr(catalogo.Path, "read_text", Mock(return_value='{"a": 1, "a": 2}'))
     with pytest.raises(catalogo.ErrorCatalogo, match="claves duplicadas"):
@@ -150,9 +169,9 @@ def test_plan_no_pide_configuracion_ni_contacta_neo4j(monkeypatch, driver_simula
     monkeypatch.setattr(carga, "configuracion", config)
     carga.main(["--plan"])
     salida = capsys.readouterr().out.splitlines()
-    assert salida[0] == "PASS: POL-RG-01 v1.6; catálogo v1"
-    assert salida[1] == f"Estado: {catalogo.ESTADO_PROPUESTA}"
-    assert json.loads(salida[2]) == {"nodos": 24, "relaciones": 27}
+    assert salida[0] == "PASS: POL-RG-01 v1.6; catálogo v2"
+    assert salida[1] == f"Estado: {catalogo.ESTADO_CONFIRMADO}"
+    assert json.loads(salida[2]) == {"nodos": 24, "relaciones": 32}
     assert salida[3] == "SIN Neo4j, SIN .env, SIN escrituras"
     driver_simulado.assert_not_called()
     config.assert_not_called()
@@ -181,9 +200,9 @@ def _camino(politica_id, monto):
         "cargo": "Jefe de tienda", "nivel": "Jefatura", "categoria": "Hotel", "categoria_id": categoria_id,
         "politica": politica_id, "tope_id": f"tope:POL-RG-01:1.6:{categoria_id}", "tope_clp": monto,
         "fuente": f"datos/politica_ficticia.md#{politica_id}", "documento": "POL-RG-01", "version": "1.6",
-        "base": "por_documento", "estado_elegibilidad": catalogo.ESTADO_PROPUESTA,
+        "base": "por_documento", "estado_elegibilidad": catalogo.ESTADO_CONFIRMADO,
         "cargo_id": CARGO_ID, "nivel_id": "nivel:jefatura",
-        "origen_nivel": catalogo.ESTADO_PROPUESTA, "origen_tope": catalogo.DOCUMENTO,
+        "origen_nivel": catalogo.ESTADO_CONFIRMADO, "origen_tope": catalogo.DOCUMENTO,
         "relaciones": ["TIENE_NIVEL", "PUEDE_RENDIR", "TIENE_TOPE"],
     }
 
@@ -241,33 +260,36 @@ def test_cargo_o_categoria_inexistente_devuelve_none(lectura, cargo, categoria):
     lectura.run.assert_called_once()
 
 
-def test_no_hay_camino_no_significa_un_tope_cero(lectura):
+def test_falta_de_camino_p03_para_analista_es_inconsistencia(lectura):
     lectura.run.side_effect = [
         _resultado([{"cargo_id": "cargo:analista-de-operaciones", "categoria_id": "P03:hotel"}]),
         _resultado([]),
     ]
-    assert consultar.tope_para("Analista de Operaciones", "P03:hotel") is None
+    with pytest.raises(ToolException, match="resultado incompatible"):
+        consultar.tope_para("Analista de Operaciones", "P03:hotel")
 
 
-def test_consulta_real_rechaza_camino_incompatible_con_elegibilidad(lectura, monkeypatch):
+@pytest.mark.parametrize("politica,monto", [("P02", 445000), ("P03", 325000)])
+def test_analista_de_operaciones_tiene_recorrido_en_ambas_politicas(lectura, monkeypatch, politica, monto):
     from src.principal.flujos import consulta_politica
     from src.conocimiento.rag.cargar_indice import _preparar_documentos
 
     documentos = _preparar_documentos(catalogo.RUTA_POLITICA.read_text(encoding="utf-8"))
-    doc = next(d for d in documentos if d["codigo"] == "P03")
+    doc = next(d for d in documentos if d["codigo"] == politica)
     monkeypatch.setattr(consulta_politica, "buscar_politica", Mock(invoke=Mock(return_value=[{
         "politica": doc["politica"], "fuente": doc["fuente"], "texto": doc["texto_completo"], "puntaje": -0.1,
     }])))
     cargo_id = "cargo:analista-de-operaciones"
-    fila = {**_camino("P03", 325000), "cargo_id": cargo_id, "nivel_id": "nivel:profesional",
+    fila = {**_camino(politica, monto), "cargo_id": cargo_id, "nivel_id": "nivel:profesional",
             "cargo": "Analista de Operaciones", "nivel": "Profesional"}
     lectura.run.side_effect = [
-        _resultado([{"cargo_id": cargo_id, "categoria_id": "P03:hotel"}]), _resultado([fila]),
+        _resultado([{"cargo_id": cargo_id, "categoria_id": f"{politica}:hotel"}]), _resultado([fila]),
     ]
-    with pytest.raises(consulta_politica.ErrorDeServicio, match="GraphRAG"):
-        consulta_politica.responder_consulta(
-            "¿Cuál es el tope P03 de hotel para un Analista de Operaciones?", "prueba",
-        )
+    resultado = consulta_politica.responder_consulta(
+        f"¿Cuál es el tope {politica} de hotel para un Analista de Operaciones?", "prueba",
+    )
+    assert f"Analista de Operaciones → Profesional → {politica}:hotel" in resultado["respuesta"]
+    assert resultado["fuentes"] == [f"datos/politica_ficticia.md#{politica}"]
 
 
 @pytest.mark.parametrize("ausencia", ["candidato", "recorrido", "una_politica_ambigua"])
@@ -278,7 +300,7 @@ def test_tope_rechaza_ausencias_que_el_catalogo_no_permite(lectura, ausencia):
         consultar.tope_para("Jefe de tienda", "hotel" if ausencia == "una_politica_ambigua" else "P02:hotel")
 
 
-def test_categoria_ambigua_exige_contexto_aun_si_no_hay_dos_caminos(lectura):
+def test_categoria_ambigua_exige_contexto(lectura):
     lectura.run.return_value = _resultado([
         {"cargo_id": "cargo:analista-de-operaciones", "categoria_id": id_}
         for id_ in ("P02:hotel", "P03:hotel")
@@ -419,7 +441,7 @@ def test_carga_con_inventario_preexistente(escritura, cambio):
     datos.run.return_value = _resultado(inventario)
     with carga.confirmar_carga(DESTINO_SIMULADO):
         if cambio == "integro":
-            assert carga.cargar_grafo(str(catalogo.RUTA_CATALOGO)) == {"nodos": 24, "relaciones": 27}
+            assert carga.cargar_grafo(str(catalogo.RUTA_CATALOGO)) == {"nodos": 24, "relaciones": 32}
         else:
             with pytest.raises(conexion.ErrorGrafo, match="otro catálogo|inventario"):
                 carga.cargar_grafo(str(catalogo.RUTA_CATALOGO))
@@ -465,8 +487,8 @@ def test_carga_simulada_repetible_y_aislada(escritura, driver_simulado, monkeypa
     with carga.confirmar_carga(destino):
         primero = carga.cargar_grafo(str(catalogo.RUTA_CATALOGO))
         segundo = carga.cargar_grafo(str(catalogo.RUTA_CATALOGO))
-    assert primero == segundo == {"nodos": 24, "relaciones": 27}
-    assert len(nodos) == 25 and len(relaciones) == 28
+    assert primero == segundo == {"nodos": 24, "relaciones": 32}
+    assert len(nodos) == 25 and len(relaciones) == 33
     assert nodos[("proyecto-ajeno", "categoria:hotel")] is ajeno
     assert relaciones[("proyecto-ajeno", "TIENE_TOPE", "hotel", "tope")] is ajena
     assert [c.args[0] for c in datos.run.call_args_list] == [

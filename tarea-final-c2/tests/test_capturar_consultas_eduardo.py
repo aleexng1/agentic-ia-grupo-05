@@ -81,10 +81,26 @@ def test_captura_con_resultado_y_fila(caso, async_, monkeypatch):
     assert prueba["resultado"] == "PASS" and all(prueba["validaciones"].values())
     assert prueba["entrada"]["texto"] == pregunta
     assert prueba["respuesta"]["respuesta"] == texto
+    assert prueba["respuesta"]["herramientas_usadas"] == tools
+    assert prueba["registro"]["herramientas_usadas"] == tools
     assert prueba["registro"]["duracion_ms"] == 120 and prueba["id_ejecucion"] == ID
     assert prueba["consultas_seguimiento"] == 2 * async_
     assert http.llamadas[1:] == [("POST", "https://principal.invalid/chat"),
                                  *[("GET", f"https://principal.invalid/registro/{ID}")] * (1 + 2 * async_)]
+
+
+def test_captura_rechaza_tope_sin_recorrido_de_fondo():
+    caso = CAPTURA["CASOS"][1]
+    respuesta = {"id_ejecucion": ID, "ruta": "consulta_politica", "estado_final": "ok",
+                 "herramientas_usadas": ["buscar_politica"], "hubo_a2a": False,
+                 "respuesta": "$325.000 CLP por documento. [Fuente: datos/politica_ficticia.md#P03]"}
+    prueba, _ = ejecutar(caso, [
+        lambda hilo: Respuesta(200, {**respuesta, "thread_id": hilo}),
+        lambda _: Respuesta(200, {**respuesta, "fecha": "2026-11-25T10:15:00+00:00", "duracion_ms": 120}),
+    ])
+    assert prueba["resultado"] == "FAIL"
+    assert prueba["validaciones"]["fuente"]
+    assert not prueba["validaciones"]["herramientas"] and not prueba["validaciones"]["respuesta"]
 
 
 def test_sin_resultado_conserva_id_y_sanea_detail_sin_reenviar():

@@ -1,8 +1,8 @@
 # GraphRAG — issue #100
 
-El catálogo organizacional es ficticio y **sigue pendiente de aprobación
-grupal**. Se autorizó la carga de prueba, no la adopción definitiva del
-catálogo ni la aprobación de gastos.
+El catálogo v2 recoge los supuestos organizacionales ficticios acordados para
+el caso. Alex [confirmó el vínculo FR-020 y autorizó la migración](https://github.com/aleexng1/agentic-ia-grupo-05/pull/119#issuecomment-7243352257)
+con los ajustes de su revisión.
 
 ## Cierre para revisión — PR #119
 
@@ -15,8 +15,8 @@ ejecución directa fue anterior a la ampliación con fondos y no pasó por
 `/chat`. Las corridas históricas del 25-11 se conservan por separado.
 
 El [RAG documental](../ampliacion-rag/README.md) respalda el monto por
-documento y su fuente. GraphRAG aporta la existencia del recorrido
-Cargo → Nivel → Categoría → Tope en la propuesta organizacional.
+documento y su fuente. Neo4j recupera el recorrido relacional y el catálogo
+local valida su integridad, incluido el supuesto FR-020 → Jefe de tienda.
 La ampliación Fondo → Cargo → Nivel → Categoría → Tope está implementada
 y probada offline con servicios simulados. La consulta con FR-020
 conserva el recorrido cuando no se indica cargo o se pide Jefe de tienda;
@@ -24,10 +24,10 @@ si se pide Analista de Operaciones, informa incompatibilidad sin consultar
 Neo4j ni Redis. El saldo inicial ficticio proviene de la referencia
 versionada; el saldo actual corresponde al MCP.
 
-La ampliación sigue deshabilitada: quedan pendientes la
-[migración](../../src/conocimiento/grafo/prototipo_fondos/MIGRACION.md) y
-la aprobación grupal del catálogo. La autenticación en Heroku sigue
-pendiente, al igual que la evidencia con `id_ejecucion` real.
+La ampliación sigue deshabilitada. Quedan pendientes la
+[migración](../../src/conocimiento/grafo/prototipo_fondos/MIGRACION.md)
+(v1: 24/27; v2: 24/32 base más 1/1 de extensión), el despliegue y la
+captura autenticada con `id_ejecucion` real.
 
 ## Resultados reales históricos, informados por el operador (25-11-2026)
 
@@ -50,7 +50,7 @@ consulta tabular (15 recorridos, 89 ms). El CSV permite comprobar las
 filas, pero no contiene la consulta ejecutada, el tiempo ni los conteos
 de Neo4j.
 
-### Pruebas funcionales GraphRAG
+### Pruebas funcionales GraphRAG (v1 histórico)
 
 | Caso | Cargo | Entrada | Resultado informado | Estado | Tiempo (s) |
 |---|---|---|---|---|---:|
@@ -64,7 +64,7 @@ de Neo4j.
 
 Total informado: **7/7 PASS, 19.054 s**.
 
-### Integración real RAG + GraphRAG
+### Integración real RAG + GraphRAG (v1 histórico)
 
 | Caso | Consulta de tope de hotel | Resultado y fuente informados | Herramientas | Estado | Tiempo (s) |
 |---|---|---|---|---|---:|
@@ -105,7 +105,7 @@ repitió; solo se comprobó que el SHA-256 del CSV no cambió durante la
 actualización documental. En la validación previa se leyó el CSV en UTF-8 con
 `csv.reader(strict=True)` y se comparó el conjunto completo de filas con
 el producto cargo → nivel → categorías elegibles del
-[catálogo](../../datos/cargos_niveles.json). Los 10 pares política/categoría
+[catálogo v1 histórico](../../datos/cargos_niveles_v1.json). Los 10 pares política/categoría
 y sus montos se contrastaron de forma independiente con la
 [política POL-RG-01 v1.6](../../datos/politica_ficticia.md) (P02 y P03).
 Los siete campos son consistentes, sin duplicados por fila ni por
@@ -120,17 +120,50 @@ Montos en CLP por documento. Hay 5 filas P02 de Analista de Operaciones
 (Profesional), 5 P02 y 5 P03 de Jefe de tienda (Jefatura). `Fuente`
 identifica el archivo y la sección de la política; `Estado` coincide con
 la propuesta pendiente en todas las filas. El monto no varía por nivel:
-el grafo aporta la existencia del recorrido. No tener recorrido de
-Analista en P03 no significa prohibición normativa. No se detectaron
+el grafo aporta la existencia del recorrido. En v2, Analista sí tiene recorrido
+P03. No se detectaron
 credenciales, correos, URI de servicios ni datos personales en el CSV.
 
 **Pendiente documental:** originales sanitizados del plan, ambas cargas y
 comparación de identidades para la idempotencia; consulta tabular completa
 sin truncar y trazas originales 7/7 y 5/5, si se conservan.
 
-**Pendiente en Heroku:** capturar `/chat` por cargo con ID real, herramientas, fuente y fila de
-registro con el [capturador compartido](../ampliacion-rag/README.md). Para
-mostrar que el cargo distingue el recorrido y no el monto, el caso positivo
-de Jefe de tienda para P03 se puede acompañar con el caso de contraste
-Analista de Operaciones para P03, que el capturador no envía.
-Coordinar el índice general con Alex y la aprobación del catálogo con el grupo.
+**Pendiente en Heroku:** el [capturador](../ampliacion-rag/README.md) compara «¿Cuál es
+el tope de hotel para un viaje externo (P03)?» con «¿Le alcanza el fondo FR-020 a
+su responsable para una noche de hotel en un viaje externo (P03)?». Ambos citan
+P03 y $325.000 por documento. El segundo debe agregar el camino completo y la
+comparación con $20.000 de saldo inicial ficticio, sin deducir el precio de la noche
+ni el saldo operativo. La captura requiere el ID de ambos casos y sus registros.
+
+
+## Aceptacion real Heroku - 28/11/2026
+
+- Resultado: PASS.
+- POST /chat: HTTP 202.
+- GET /registro: HTTP 200.
+- ID: 0efb990a-c17b-4a68-b3bf-75c392e76478.
+- Ruta: consulta_politica.
+- Herramientas: tope_para y buscar_politica.
+- Tope P03 hotel: $325.000 CLP por documento.
+- Recorrido: Jefe de tienda -> Jefatura -> P03:hotel.
+- Duracion servidor: 2168 ms.
+- Registro persistido y nueve controles aprobados.
+- [Evidencia JSON](captura-20261128T215855Z.json).
+
+Corresponde al GraphRAG v1 desplegado.
+La ampliacion FR-020 requiere migracion y despliegue v2.
+
+## Preparacion de migracion v2 - 28/11/2026
+
+- Catalogo historico: hash Git coincidente.
+- Inventario real v1: 24 nodos y 27 relaciones.
+- Verificacion previa: PASS.
+- Respaldo logico: PASS.
+- Archivo local: neo4j-v1-20261128T221355Z.json.
+- SHA256: 8ce762fc6fcbbef568dea0a5e2dd2ec972d9c8984b194484efe355af85fec98d.
+- Escrituras en Neo4j: 0.
+- Inventario objetivo v2: 25 nodos y 33 relaciones.
+- Migracion y restauracion real: pendientes.
+
+El respaldo permanece fuera del repositorio.
+No constituye un backup nativo completo de Aura.

@@ -27,11 +27,15 @@ SENSIBLE = re.compile(
     re.I,
 )
 CASOS = (
-    ("ampliacion-rag", "¿Cuál es el tope de hotel para un viaje interno entre sedes (P02)?",
-     "P02", ("$445.000 CLP por documento",), ["buscar_politica"]),
-    ("ampliacion-graphrag", "¿Cuál es el tope de hotel para Jefe de tienda en P03?",
-     "P03", ("Jefe de tienda → Jefatura → P03:hotel", "$325.000 CLP",
-             "propuesta organizacional ficticia, pendiente de aprobación"), ["tope_para", "buscar_politica"]),
+    ("ampliacion-rag", "¿Cuál es el tope de hotel para un viaje externo (P03)?",
+     "P03", ("$325.000 CLP por documento",), ["buscar_politica"]),
+    ("ampliacion-graphrag", "¿Le alcanza el fondo FR-020 a su responsable para una noche de hotel en un viaje externo (P03)?",
+     "P03", ("$325.000 CLP por documento",
+              "GraphRAG recuperó de Neo4j FR-020 (Jefatura de Tiendas; para el caso, Jefe de tienda) → Jefatura → P03:hotel → Tope",
+              "Supuesto académico confirmado para el caso",
+              "supera el saldo inicial ficticio de $20.000 CLP", "El saldo inicial no es el saldo actual",
+              "[Fuente del saldo inicial: datos/fondos_ficticios.json]",
+              "El tope no equivale necesariamente al costo de una noche"), ["recorrido_fondo", "buscar_politica"]),
 )
 
 
@@ -93,7 +97,7 @@ def proyeccion(datos, clave, hilo):
     herramientas = datos.get("herramientas_usadas")
     if isinstance(herramientas, list):
         salida["herramientas_usadas"] = [
-            h if h in ("buscar_politica", "tope_para") else "[herramienta no esperada]"
+            h if h in ("buscar_politica", "tope_para", "recorrido_fondo") else "[herramienta no esperada]"
             for h in herramientas[:16]
         ]
     for campo in ("fecha", "inicio", "fin"):
@@ -202,6 +206,7 @@ def ejecutar_caso(caso, health, http, base, clave, segundos):
             "herramientas": recibido.get("herramientas_usadas") == fila.get("herramientas_usadas") == herramientas,
             "fuente": f"[Fuente: {fuente}]" in texto,
             "respuesta": all(hecho in texto for hecho in hechos),
+            "contraste_documental": "recorrido_fondo" in herramientas or "FR-020" not in texto,
             "solo_consulta": recibido.get("hubo_a2a") is False and fila.get("hubo_a2a") is False
             and recibido.get("veredicto") is None,
             "fila_persistida": isinstance(prueba["registro"].get("fecha"), str)

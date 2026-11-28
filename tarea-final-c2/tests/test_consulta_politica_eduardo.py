@@ -111,6 +111,7 @@ def _recorrido_simulado(cargo="Jefe de tienda", nivel="Jefatura", politica="P02"
     ("Jefe de tienda", "Jefatura", "P02", 445000),
     ("Jefe de tienda", "Jefatura", "P03", 325000),
     ("Analista de Operaciones", "Profesional", "P02", 445000),
+    ("Analista de Operaciones", "Profesional", "P03", 325000),
 ])
 def test_grafo_y_rag_verifican_monto_y_separan_propuesta_de_norma(servicios, corpus, cargo, nivel, politica, monto):
     rag, grafo, obtener, _ = servicios
@@ -121,7 +122,7 @@ def test_grafo_y_rag_verifican_monto_y_separan_propuesta_de_norma(servicios, cor
     grafo.assert_called_once_with(cargo.lower(), f"{politica}:hotel")
     assert f"{cargo} → {nivel} → {politica}:hotel" in res["respuesta"]
     assert f"${monto:,}".replace(",", ".") in res["respuesta"]
-    assert "propuesta organizacional ficticia, pendiente de aprobación" in res["respuesta"]
+    assert "supuestos organizacionales confirmados para el caso ficticio" in res["respuesta"]
     assert "no autoriza un gasto" in res["respuesta"]
     assert res["fuentes"] == [FUENTE + politica]
     assert res["herramientas_usadas"] == ["tope_para", "buscar_politica"]
@@ -129,7 +130,6 @@ def test_grafo_y_rag_verifican_monto_y_separan_propuesta_de_norma(servicios, cor
 
 
 @pytest.mark.parametrize("pregunta,cargo,categoria", [
-    ("¿Cuál es el tope P03:hotel para Analista de Operaciones?", "analista de operaciones", "P03:hotel"),
     ("¿Cuál es el tope de hotel para un astronauta en viaje interno?", "astronauta", "P02:hotel"),
     ("¿Cuál es el tope de hotel para Gerente Comercial en viaje interno?", "gerente comercial", "P02:hotel"),
     ("¿Cuál es el tope P02:taxi para un jefe de tienda?", "jefe de tienda", "P02:taxi"),

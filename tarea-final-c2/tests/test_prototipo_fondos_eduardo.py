@@ -10,7 +10,9 @@ def test_relacion_propuesta_complementa_tope_documental():
         "recorrido": ["FR-020", "Jefe de tienda", "Jefatura", "P03:hotel"],
         "vinculo_fondo_cargo": {
             "tipo": "FONDO_VINCULADO_A_CARGO_PROPUESTO",
-            "estado": "propuesta_academica_pendiente_de_aprobacion",
+            "estado": "supuestos_organizacionales_confirmados_para_el_caso",
+            "supuesto": "fondos_ficticios.json dice «Jefatura de Tiendas (ficticia)»; para el caso la ejerce "
+                        "un Jefe de tienda (nivel Jefatura), único cargo de Tiendas del catálogo.",
         },
         "tope_clp": 325000,
         "fuente_tope": "datos/politica_ficticia.md#P03",

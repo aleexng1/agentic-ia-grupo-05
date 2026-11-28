@@ -1,7 +1,7 @@
 {
   "proyecto": "grupo05-tarea-final-c2-graphrag",
-  "version_catalogo": 1,
-  "estado": "propuesta_academica_pendiente_de_aprobacion",
+  "version_catalogo": 2,
+  "estado": "supuestos_organizacionales_confirmados_para_el_caso",
   "normativa": {
     "codigo": "POL-RG-01",
     "version": "1.6",
@@ -35,7 +35,15 @@
       },
       {
         "nivel_id": "nivel:profesional",
-        "categorias": ["P02:desayuno", "P02:almuerzo", "P02:cena", "P02:hotel", "P02:hostal"]
+        "categorias": ["P02:desayuno", "P02:almuerzo", "P02:cena", "P02:hotel", "P02:hostal",
+                       "P03:desayuno", "P03:almuerzo", "P03:cena", "P03:hotel", "P03:hostal"]
+      }
+    ],
+    "fondos_propuestos": [
+      {
+        "id_fondo": "FR-020",
+        "cargo_id": "cargo:jefe-de-tienda",
+        "supuesto": "fondos_ficticios.json dice «Jefatura de Tiendas (ficticia)»; para el caso la ejerce un Jefe de tienda (nivel Jefatura), único cargo de Tiendas del catálogo."
       }
     ]
   }

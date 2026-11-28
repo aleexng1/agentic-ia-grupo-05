@@ -10,9 +10,9 @@ Redis por el requisito de transporte TLS, como registra el
 Las capturas históricas de esta carpeta corresponden a ejecuciones previas.
 
 El RAG documental recupera fragmentos de la política como respaldo del
-tope y su cita. [GraphRAG](../ampliacion-graphrag/README.md) verifica las
-relaciones de la propuesta organizacional que permiten recorrer del cargo
-al tope. La autenticación en Heroku y las respuestas con `id_ejecucion`
+tope y su cita. [GraphRAG](../ampliacion-graphrag/README.md) recupera de Neo4j
+el recorrido del fondo al tope; el catálogo local valida su integridad.
+La autenticación en Heroku y las respuestas con `id_ejecucion`
 real siguen pendientes.
 
 ## Resultados reales históricos, informados por el operador (25-11-2026)
@@ -76,12 +76,14 @@ $origen = Read-Host 'Origen HTTPS autorizado del principal de C2 en Heroku'
 & .\.venv\Scripts\python.exe -X utf8 -B .\evidencias\ampliacion-rag\capturar_consultas.py $origen
 ```
 
-Antes de correrlo, confirmar que el release incluye el flujo de este PR,
+Antes de correrlo, completar la [migración y activación coordinadas](../../src/conocimiento/grafo/prototipo_fondos/MIGRACION.md),
+confirmar que el release incluye el flujo de este PR,
 que Redis, Gemini, Neo4j y Postgres están configurados, y que el principal
 tiene un único proceso `web` para el seguimiento asíncrono. No pasar la
 clave por argumentos. El script verifica `/health` y pide la
-API Key mediante entrada protegida. Solo envía dos preguntas de política:
-hotel P02 sin cargo y hotel P03 para Jefe de tienda. No envía gastos ni
+API Key mediante entrada protegida. Envía dos preguntas: tope documental de
+hotel P03 y la comparación relacional de FR-020 para una noche de hotel en
+viaje externo P03. No envía gastos ni
 boletas ni llama al verificador. Hace un único POST por caso, acepta 200
 o sigue 202 por UUIDv4, y pide el registro terminal. No sigue redirecciones
 ni la URL `consultar`. Plazo por caso: 105 s por defecto; si el servidor
@@ -92,15 +94,17 @@ registro proyectados, duración, estado y controles `PASS`/`FAIL`. Un
 resultado sin fila persistida o sin respuesta completa no acredita el caso.
 Si se pierde la respuesta del POST antes de conocer el ID, no se reenvía.
 Los controles exigen ruta `consulta_politica`, `estado_final: ok`, herramientas
-en orden, monto y fuente esperados; los IDs deben coincidir entre aceptación,
+en orden, monto y fuente esperados. El control documental no incluye FR-020;
+el relacional exige `recorrido_fondo`, la ruta completa, el supuesto y la
+distinción entre saldo inicial, saldo operativo y precio. Los IDs deben coincidir entre aceptación,
 respuesta y registro. `/registro` combina memoria y Postgres: además de la
 respuesta, comprobar los campos de fila, en particular `fecha` y `duracion_ms`.
 Guardar por separado el origen aprobado, release y extracto sanitizado del log
 correlacionado por ID si se usa para demostrar despliegue. El JSON no incluye
 los fragmentos brutos recuperados ni sustituye una captura de Neo4j.
 Revisar manualmente los JSON antes de versionarlos: el filtro no cubre todo
-dato personal (por ejemplo, correos o rutas locales en texto libre). Se verificó
-`--help` y se revisó el código, sin llamadas de red ni nueva suite.
+dato personal (por ejemplo, correos o rutas locales en texto libre). El
+capturador se prueba con HTTP simulado; la captura real de v2 está pendiente.
 
 
 ## Evidencia integrada del equipo (26-11-2026)
@@ -123,3 +127,20 @@ ID 7f70fe18-74a0-47a5-bb7e-c315c5bf0ebc.
 
 Evidencia historica del equipo mediante API local.
 No acredita Heroku, H03 real ni la extension de fondos.
+
+
+## Aceptacion real Heroku - 28/11/2026
+
+- Resultado: PASS.
+- POST /chat: HTTP 202.
+- GET /registro: HTTP 200.
+- ID: b1ddbaee-5609-43b3-91ae-358935181219.
+- Ruta: consulta_politica.
+- Herramienta: buscar_politica.
+- Tope P02 hotel: $445.000 CLP por documento.
+- Duracion servidor: 1381 ms.
+- Registro persistido y nueve controles aprobados.
+- [Evidencia JSON](captura-20261128T215855Z.json).
+
+Esta ejecucion acredita la version desplegada anterior
+a las mejoras del PR #119. No acredita H03 en el nuevo release.

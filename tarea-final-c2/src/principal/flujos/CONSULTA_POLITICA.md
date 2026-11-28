@@ -27,7 +27,9 @@ acordarlo: ya aparecen citadas dentro de `respuesta`.
 | Regla explícita o formulación clara, p. ej. plazo o aprobación propia | Llama a `buscar_politica.invoke({"consulta": ..., "k": 3})` e incluye el pasaje de la regla si fue recuperado. No llama al modelo de chat. |
 | Pregunta semántica sobre la política | Recupera con `k=3`; si hay pasajes candidatos, Gemini selecciona sus IDs en una única llamada estructurada. La aplicación redacta una respuesta extractiva con esos pasajes, no imprime texto generado. |
 | Tope documental con categoría y contexto | Lee la sección del contexto correcto en el RAG. Por ejemplo, hotel entre sedes es P02 y hotel al visitar un proveedor es P03. Extrae el importe por documento de esa categoría. |
-| Tope por cargo y categoría cualificada | Usa `tope_para` primero. Si hay recorrido, verifica cargo y nivel contra la propuesta versionada y contrasta el monto con la sección documental recuperada. Hace explícito que el vínculo organizacional es ficticio, pendiente de aprobación y no autoriza el gasto. |
+| Tope por cargo y categoría cualificada | Usa `tope_para` primero. Verifica el recorrido contra los supuestos organizacionales confirmados para el caso y contrasta el monto con la sección documental recuperada. |
+| Pregunta hipotética sobre FR-020, hotel y viaje externo | Con la extensión habilitada, `recorrido_fondo` recupera el camino en Neo4j y lo valida contra el catálogo v2. `buscar_politica` aporta el fragmento P03. Compara el tope por documento con el saldo inicial ficticio del JSON; no conoce el costo de la noche ni el saldo actual. |
+| Saldo operativo del fondo | El flujo de política remite al MCP y no presenta el saldo inicial como dinero disponible. |
 | Falta categoría, cargo o contexto imprescindible | Pide el dato. No usa el cargo para adivinar la subpolítica. No elige entre P02 y P03 si la pregunta admite ambos. |
 | No hay recorrido | Lo indica sin asumir que el gasto está prohibido. No afirma un tope por cargo ni hace una búsqueda documental sustitutiva. |
 
@@ -90,8 +92,8 @@ modelos.
 La interpretación determinista cubre formulaciones frecuentes; no
 resuelve todas las paráfrasis ni preguntas compuestas. Si la redacción es
 ambigua, pedir por separado **un cargo**, **una categoría** y **una
-política**. El catálogo GraphRAG solo cubre topes de estadía en P02 y P03
-y requiere aprobación del equipo. Las consultas son de política, no
+política**. El catálogo GraphRAG solo cubre topes de estadía en P02 y P03.
+Las consultas son de política, no
 deciden si un gasto concreto se aprueba.
 
 ## Pruebas reales posteriores — sin ejecutar
@@ -112,8 +114,9 @@ del registro, sin incluir credenciales.
 | ¿Qué pasa si un documento supera su tope? | RG-05: se observa y se justifica el exceso. Solo RAG. |
 | ¿Qué patente exige P04 para flota? | Cita un pasaje real de P04 que respalde la respuesta. Probar el selector de Gemini sin herramientas. |
 | Tope de hotel interno / para visitar a un proveedor | P02: $445.000 / P03: $325.000 CLP por documento. |
-| Tope `P02:hotel` para Jefe de tienda y para Analista de Operaciones | Misma cifra documental; niveles propuestos distintos. Herramientas: `tope_para`, luego `buscar_politica`. |
-| Tope `P03:hotel` para Analista de Operaciones o cargo inexistente | No hay recorrido; no deduce una prohibición ni reporta un monto. |
+| Tope `P02:hotel` o `P03:hotel` para Jefe de tienda y para Analista de Operaciones | Misma cifra documental en ambos cargos para cada política; Jefatura y Profesional, respectivamente. Herramientas: `tope_para`, luego `buscar_politica`. |
+| Tope `P03:hotel` para cargo inexistente | No hay recorrido; no deduce una prohibición ni reporta un monto. |
+| ¿Le alcanza el fondo FR-020 a su responsable para una noche de hotel en un viaje externo (P03)? | Tras [migración y activación](../../conocimiento/grafo/prototipo_fondos/MIGRACION.md): camino completo de Neo4j, cita P03, comparación $325.000 / $20.000 y distinción del saldo operativo. |
 | Tope de hotel sin contexto; días de vacaciones | Aclaración en el primer caso; abstención sin fuentes en el segundo, aunque KNN devuelva vecinos. |
 | Fallo de servicio en un entorno de ensayo autorizado | HTTP 502 al integrar la API, sin secretos ni tope atribuido a un cargo. No alterar el índice o catálogo para simular fallos. |
 

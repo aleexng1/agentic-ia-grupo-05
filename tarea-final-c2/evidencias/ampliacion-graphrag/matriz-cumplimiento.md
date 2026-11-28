@@ -16,8 +16,8 @@ personales; los PNG no contienen bloques de metadatos ni datos tras
 confirmado con `git check-ignore`. Estas capturas no son pruebas remotas
 nuevas ni sustituyen ejecuciones de `/chat` cotejadas por ID.
 
-El RAG documental aporta el monto normativo por documento y su cita.
-GraphRAG aporta el recorrido relacional de la propuesta organizacional.
+El RAG documental aporta el monto normativo por documento y su cita. Neo4j
+recupera el recorrido relacional y el catálogo local valida su integridad.
 El [informe real de integridad](08-validacion-integridad-real.md) tiene
 alcance anterior a la ampliación con fondos. Los resultados históricos,
 las comprobaciones reales de H02/H06 y las pruebas offline se informan
@@ -28,8 +28,9 @@ por separado, sin sumar conjuntos de casos superpuestos.
 | RAG documental (+0,5) / H03 | Recuperacion real historica P02/P03. Ejecucion integrada RG-03 mediante /chat. H03 aprobado offline. | [ID real historico](../dos-recorridos/01-consulta-politica.md) | RAG integrado acreditado en version anterior. Pendientes H03 real con TLS y aceptacion Heroku. |
 | GraphRAG: carga, idempotencia e inventario (+1,0 para toda la ampliación) / H06 | H06 aprobado en Neo4j real mediante solo lectura: **24 nodos y 27 relaciones íntegros**, contrastados con el catálogo. Las dos cargas y la idempotencia `PASS` son resultados históricos informados. | No aplica a la lectura directa | **Inventario verificado:** faltan originales del plan, ambas cargas y comparación de identidades para la idempotencia. |
 | GraphRAG: recorrido Cargo → Nivel → Categoría → Tope | Capturas verificadas: recorrido Jefe de tienda/Hotel (4 nodos, 3 relaciones, 105 ms) y consulta tabular (15 registros, 89 ms). CSV original intacto: 15/15 en la validación previa. | No aplica a las consultas directas de Neo4j | **Verificado en Neo4j:** la captura tabular muestra parte de las filas y no deja ver la consulta completa; el CSV conserva las filas, no la consulta. |
-| GraphRAG: consulta distintiva por cargo / integración con RAG / H02 | H02: **4/4 consultas reales aprobadas** por cargo y categoría en Neo4j. Las corridas 7/7 y 5/5 son históricas; ninguna de estas pruebas se hizo por `/chat`. | No | **Pendiente en Heroku:** pregunta P03 por cargo, ruta, recorrido, fuente, resultado e ID con fila de registro. El catálogo sigue pendiente de aprobación grupal. |
-| GraphRAG: ampliacion con fondos | Implementada y probada offline. Verificacion previa real: 24 nodos y 27 relaciones, extension ausente, sin escrituras. PASS. | No | Deshabilitada. Pendientes aprobacion, migracion, activacion y evidencia por API. |
+| GraphRAG: recorrido por cargo / integración con RAG / H02 | H02: **4/4 consultas reales históricas** por cargo y categoría en Neo4j v1. Offline, ambos cargos tienen P02 y P03 en v2. | No | Pendiente validar el inventario y los caminos de v2 en Neo4j real. |
+| GraphRAG: migración v1 ↔ v2 | Verificación real histórica de v1: 24/27 sin extensión. Transición, idempotencia, reversión y rechazo de diferencias probados con Neo4j simulado. | No aplica | Pendiente aplicar y verificar v2: 24/32 base + 1/1 extensión. |
+| GraphRAG: consulta distintiva con FR-020 | Offline: contraste RAG/GraphRAG con P03 ($325.000); solo GraphRAG recupera FR-020 → Jefe de tienda → Jefatura → P03:hotel → Tope y compara con $20.000 de saldo inicial ficticio. | No | Deshabilitada. Pendientes activación, despliegue, clasificación real del router y captura por API. |
 | Chat web y despliegue con registro (base, 0,5; chat sin puntos propios) | Capturador local revisado; la autenticación en Heroku sigue pendiente. | Pendiente | **Pendiente en esta revisión:** URL autorizada, release, `/health`, chat web con ruta/estado/`id_ejecucion`, `/registro` y log sanitizado. Coordinar con Sebastián. |
 
 ## Inventario publicable verificado
@@ -43,8 +44,8 @@ por separado, sin sumar conjuntos de casos superpuestos.
 | Documentación nueva o actualizada | [`ampliacion-rag/README.md`](../ampliacion-rag/README.md), [`ampliacion-graphrag/README.md`](README.md), `matriz-cumplimiento.md` |
 | Control de publicación | [`ampliacion-rag/.gitignore`](../ampliacion-rag/.gitignore), con la exclusión exacta de la PNG original |
 
-El capturador y los marcadores `.gitkeep` ya están versionados, sin cambios;
-no forman parte de este lote ni son evidencias de ejecución.
+El capturador actualizado admite `recorrido_fondo` y coteja las dos
+respuestas con sus registros. Sus pruebas HTTP son simuladas.
 
 ## Resto de la pauta (referencia al mapa del equipo)
 
@@ -65,6 +66,6 @@ son los del mapa local, no un dictamen nuevo ni una certificación remota.
 
 **Decisión:** las cinco capturas, el CSV, el informe real y los archivos
 de documentación y control del inventario son publicables. La acreditación final sigue
-pendiente de la aprobación grupal del catálogo y de las evidencias remotas
+pendiente de la migración y de las evidencias remotas
 cotejadas por ID. El PR #111 queda intacto. El índice general de evidencias
 sigue a cargo de Alex.

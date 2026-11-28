@@ -3,8 +3,9 @@
 **Estado:** implementación y pruebas offline. La carga de ensayo y las
 consultas reales históricas se documentan como
 [resultados informados por el operador](../../../evidencias/ampliacion-graphrag/README.md).
-El catálogo sigue siendo una propuesta académica versionada y pendiente de
-aprobación grupal. No se repitió la carga para este cierre.
+El [catálogo v2](../../../datos/cargos_niveles.json) separa los hechos
+documentales de los supuestos organizacionales confirmados para el caso.
+La migración y la aceptación con servicios reales siguen pendientes.
 
 ## Modelo y procedencia
 
@@ -26,17 +27,17 @@ en esa etiqueta propia, no en etiquetas genéricas de otros proyectos.
 
 En `datos/cargos_niveles.json` están separados `normativa` y
 `organizacion_ficticia`. `TIENE_TOPE` representa el documento;
-`TIENE_NIVEL` y `PUEDE_RENDIR` están marcadas como propuesta pendiente.
+`TIENE_NIVEL` y `PUEDE_RENDIR` representan supuestos académicos del caso.
 Los recorridos de muestra son:
 
 - Jefe de tienda → Jefatura → categorías de estadía de P02 y P03.
-- Analista de Operaciones → Profesional → categorías de estadía de P02.
+- Analista de Operaciones → Profesional → categorías de estadía de P02 y P03.
 
-La diferencia entre niveles **solo** permite ensayar recorridos que existen
-y recorridos ausentes. No significa que POL-RG-01 prohíba viajes externos a
-un analista, ni que un recorrido apruebe un gasto. La política no define
-topes por cargo o nivel. Antes de exponerlos en el chat, el grupo debe acordar
-la elegibilidad y cómo comunicar su procedencia. No se cambió el contrato.
+P02 y P03 permiten todas las unidades y no fijan topes por cargo o nivel.
+El catálogo añade `fondos_propuestos` con el vínculo FR-020 → Jefe de tienda
+y su justificación académica. El responsable de FR-020 figura como
+«Jefatura de Tiendas (ficticia)» en el JSON de fondos; su asociación con el cargo
+consta en el catálogo, no en la política.
 
 | Categoría | P02 — CLP por documento | P03 — CLP por documento |
 |---|---:|---:|
@@ -69,11 +70,11 @@ candidatos por cargo y categoría, y otro recorre las tres relaciones con
 los tipos **devueltos por `relationships(camino)` en Neo4j**. No construye
 una evidencia alternativa leyendo el JSON.
 
-El RAG documental devuelve fragmentos de texto con su fuente. GraphRAG
-verifica si existe una ruta entre entidades y recupera el tope vinculado
-a la categoría en esa política. Un fragmento puede responder el tope
-general del hotel para P02, pero no verifica la pertenencia de un cargo
-a un nivel ni su recorrido de elegibilidad.
+El RAG documental devuelve fragmentos de texto con su fuente. Neo4j recupera
+el recorrido Fondo → Cargo → Nivel → Categoría → Tope, incluido el supuesto
+registrado en la relación; el catálogo local valida su integridad. El fragmento
+P03 respalda el tope. El saldo inicial ficticio se lee aparte del JSON de fondos;
+el saldo operativo se consulta mediante MCP.
 
 ## Plan offline
 
@@ -83,11 +84,16 @@ Desde `tarea-final-c2/`, en PowerShell:
 & .\.venv\Scripts\python.exe -X utf8 -B -m src.conocimiento.grafo.cargar_grafo --plan
 ```
 
-Solo se leen el JSON de `datos/` y la fuente Markdown. El resultado
+Solo se leen las referencias de `datos/`. El resultado base de v2
 previsto es **24 nodos** (2 cargos, 2 niveles, 10 categorías y 10 topes) y
-**27 relaciones** (2 `TIENE_NIVEL`, 15 `PUEDE_RENDIR` y 10 `TIENE_TOPE`).
+**32 relaciones** (2 `TIENE_NIVEL`, 20 `PUEDE_RENDIR` y 10 `TIENE_TOPE`).
+El [procedimiento de migración](prototipo_fondos/MIGRACION.md) planifica además
+la extensión (1 nodo y 1 relación) y coteja v1 (24/27) con v2.
 
-## Carga posterior — solo con aprobación y autorización humana
+## Carga base en una base aislada — solo con autorización humana
+
+Este cargador sirve para ensayar la base de GraphRAG sin la extensión.
+Para el inventario existente v1, usar el [CLI de migración y reversión](prototipo_fondos/MIGRACION.md).
 
 `NEO4J_DATABASE` selecciona la misma base para lectura y carga. Si no está
 definida, GraphRAG usa `neo4j`; no delega la selección a la base predeterminada
@@ -134,8 +140,7 @@ Repetir la misma propuesta usa las mismas identidades y no debería
 duplicarlas. Un cambio en los datos de la propuesta (incluido el orden de
 las listas) cambia su huella: el cargador rechaza una huella distinta en
 el proyecto y no actualiza ni borra datos existentes. La huella no es
-una auditoría de ediciones hechas fuera del cargador. Una actualización
-de catálogo requiere acordar una migración, fuera del alcance de esta fase.
+una auditoría de ediciones hechas fuera del cargador.
 
 La conexión y la sesión se cierran al terminar. Límites del driver:
 3 s de conexión TCP, 5 s de adquisición y 5 s de escritura al socket.
@@ -190,14 +195,12 @@ print(json.dumps({"consulta": [cargo, categoria], "recorrido": recorrido}, ensur
 | Jefe de tienda | `P02:hotel` | Jefatura, ruta completa, `#P02`, 445.000 CLP. |
 | Jefe de tienda | `P03:hotel` | Jefatura, ruta completa, `#P03`, 325.000 CLP. |
 | Analista de Operaciones | `P02:hotel` | Profesional, ruta completa, `#P02`, 445.000 CLP. |
-| Analista de Operaciones | `P03:hotel` | Sin recorrido en la propuesta; no equivale a prohibición. |
+| Analista de Operaciones | `P03:hotel` | Profesional, ruta completa, `#P03`, 325.000 CLP. |
 | Jefe de tienda | `hotel` | Categoría ambigua: pide P02 o P03. |
 | Cargo inexistente | `P02:hotel` | `None`, sin nivel por defecto. |
 | Jefe de tienda | `P02:taxi` | `None`; el catálogo solo cubre topes de estadía. |
 
 Para la pauta, conservar la entrada, el recorrido observado con fuente y
-los conteos reales. La pregunta distintiva sería: «¿Qué camino de nivel
-tiene un jefe de tienda hasta el tope de hotel en un viaje interno?».
-El texto de la respuesta debe distinguir el nivel propuesto del monto
-documental. La demostración vía `/chat` y el `id_ejecucion` quedan pendientes
-de la validación remota; las pruebas directas informadas no sustituyen esa evidencia.
+los conteos reales. La pregunta distintiva es: «¿Le alcanza el fondo FR-020 a
+su responsable para una noche de hotel en un viaje externo (P03)?». La captura
+por `/chat` con `id_ejecucion` queda pendiente de la validación del despliegue.

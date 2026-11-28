@@ -82,7 +82,7 @@ _MARCA_CARGO = re.compile(
 )
 _NO_CARGO = {
     "viaje", "viajes", "visita", "visitas", "reunion", "hotel", "documento", "categoria",
-    "rendicion", "proveedor", "cliente", "gasto", "gastos", "ir", "traslado",
+    "rendicion", "proveedor", "cliente", "gasto", "gastos", "ir", "traslado", "noche", "noches",
 }
 _CORTE = re.compile(r"\s+(?:para|durante|en|entre|segun|p[0-9]{2})\b\s*|[¿?.,;()]")
 _FONDO = re.compile(r"\bfr-[0-9]{3}(?![\w-])")
@@ -107,7 +107,6 @@ class _Tope:
 class _Cargo:
     nombre: str
     nivel: str
-    id: str
 
 
 @dataclass(frozen=True)
@@ -137,7 +136,7 @@ def _organizacion() -> dict[str, _Cargo]:
     try:
         org = leer_catalogo(str(RUTA_CATALOGO)).organizacion_ficticia
         niveles = {n.id: n.nombre for n in org.niveles}
-        return {normalizar(c.nombre): _Cargo(c.nombre, niveles[c.nivel_id], c.id) for c in org.cargos}
+        return {normalizar(c.nombre): _Cargo(c.nombre, niveles[c.nivel_id]) for c in org.cargos}
     except (OSError, ValueError):
         raise ErrorDeServicio("No se pudo verificar la propuesta organizacional de GraphRAG.") from None
 
@@ -373,19 +372,23 @@ def _responder_tope(peticion: _Tope, usadas: list[str], grafo: dict | None = Non
         saldo_pesos = f"{saldo:,}".replace(",", ".")
         fuente_saldo = grafo["fuente_saldo_inicial"]
         respuesta += (
-            f" GraphRAG recuperó {grafo['fondo']} → {grafo['cargo']} → {grafo['nivel']} → "
+            f" GraphRAG recuperó de Neo4j {grafo['fondo']} "
+            f"({grafo['responsable_ficticio'].removesuffix(' (ficticia)')}; para el caso, {grafo['cargo']}) → "
+            f"{grafo['nivel']} → "
             f"{grafo['categoria_id']} → Tope ({grafo['tope_id']}). "
-            "El vínculo fondo–cargo pertenece a la propuesta académica ficticia y no sale del documento normativo. "
+            f"Supuesto académico confirmado para el caso: {grafo['supuesto']} "
+            "El vínculo fondo–cargo no sale del documento normativo. "
             f"El tope documental {comparacion} el saldo inicial ficticio de ${saldo_pesos} CLP "
             f"[Fuente del saldo inicial: {fuente_saldo}]. "
             "El saldo inicial no es el saldo actual; el saldo operativo corresponde al MCP de fondos. "
+            "El tope no equivale necesariamente al costo de una noche ni demuestra cuánto dinero tiene hoy el fondo. "
             "Esta comparación no autoriza un gasto."
         )
         return _resultado(respuesta, usadas, [fuente, fuente_saldo])
     if grafo is not None:
         respuesta += (
             f" En GraphRAG, {grafo['cargo']} → {grafo['nivel']} → {peticion.politica}:{slug(peticion.categoria)} "
-            "es un recorrido de la propuesta organizacional ficticia, pendiente de aprobación. "
+            "es un recorrido basado en los supuestos organizacionales confirmados para el caso ficticio. "
             "El monto no depende del nivel y el recorrido no autoriza un gasto."
         )
     return _resultado(respuesta, usadas, [fuente])
@@ -403,16 +406,11 @@ def _responder_fondo(clave: str, ids: list[str], usadas: list[str]) -> dict:
         return _resultado(peticion, usadas)
     if peticion is None:
         return _resultado("Indica una categoría y su política, por ejemplo P03:hotel.", usadas)
-    if ids[0].upper() == fondos.FONDO_PROPUESTO and peticion.cargo is not None:
-        cargo = _organizacion().get(peticion.cargo)
-        if cargo is None or cargo.id != fondos.CARGO_PROPUESTO:
-            return _resultado(
-                f"El cargo solicitado es incompatible con el vínculo organizacional propuesto para {fondos.FONDO_PROPUESTO}.",
-                usadas,
-            )
     usadas.append("recorrido_fondo")
     try:
-        recorrido = fondos.recorrido_fondo(ids[0], f"{peticion.politica}:{slug(peticion.categoria)}")
+        recorrido = fondos.recorrido_fondo(
+            ids[0], f"{peticion.politica}:{slug(peticion.categoria)}", cargo_explicito=peticion.cargo,
+        )
     except ToolException as error:
         return _resultado(str(error), usadas)
     except ErrorGrafo as error:

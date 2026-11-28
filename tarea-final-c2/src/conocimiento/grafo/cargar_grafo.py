@@ -1,7 +1,6 @@
 """Plan offline o carga autorizada del grafo Cargo → Nivel → Categoría → Tope."""
 
 import argparse
-import hashlib
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -12,8 +11,10 @@ from src.conocimiento.grafo.catalogo import (
     PROYECTO,
     RUTA_CATALOGO,
     Catalogo,
+    CatalogoV1,
     ErrorCatalogo,
     conteos,
+    huella_catalogo,
     id_tope,
     leer_catalogo,
     normalizar,
@@ -48,17 +49,19 @@ _ARISTAS = {
         ("TIENE_TOPE", "Categoria", "Tope"),
     )
 }
-# Incluye aristas internas aunque pierdan su propiedad proyecto, y aristas del
-# proyecto conectadas a un nodo ajeno. Un vínculo de otra extensión queda fuera.
+# Las etiquetas y el proyecto delimitan el inventario. El tipo reservado de la
+# extensión se inspecciona por separado, incluso si perdió su propiedad proyecto.
 _INVENTARIO = """
-MATCH (n:Grupo05C2GraphRAG {proyecto: $proyecto})
+MATCH (n)
+WHERE n:Grupo05C2GraphRAG OR n.proyecto = $proyecto
 RETURN labels(n) AS etiquetas, properties(n) AS propiedades,
        null AS tipo, null AS origen, null AS destino
 UNION ALL
-MATCH (n:Grupo05C2GraphRAG {proyecto: $proyecto})-[r]-(vecino)
-WHERE r.proyecto = $proyecto OR (vecino:Grupo05C2GraphRAG AND vecino.proyecto = $proyecto)
-WITH DISTINCT r
-WITH r, startNode(r) AS a, endNode(r) AS b
+MATCH (a)-[r]->(b)
+WHERE type(r) <> 'FONDO_VINCULADO_A_CARGO_PROPUESTO' AND (
+    r.proyecto = $proyecto OR a:Grupo05C2GraphRAG OR b:Grupo05C2GraphRAG
+    OR a.proyecto = $proyecto OR b.proyecto = $proyecto
+)
 RETURN null AS etiquetas, properties(r) AS propiedades, type(r) AS tipo,
        CASE WHEN a:Grupo05C2GraphRAG AND a.proyecto = $proyecto THEN a.id END AS origen,
        CASE WHEN b:Grupo05C2GraphRAG AND b.proyecto = $proyecto THEN b.id END AS destino
@@ -75,7 +78,7 @@ def confirmar_carga(destino: str):
         _DESTINO_CONFIRMADO.reset(token)
 
 
-def _filas(catalogo: Catalogo) -> tuple[dict, dict]:
+def _filas(catalogo: Catalogo | CatalogoV1) -> tuple[dict, dict]:
     org = catalogo.organizacion_ficticia
     normativa = catalogo.normativa
     nodos = {
@@ -157,7 +160,7 @@ def cargar_grafo(ruta_datos: str) -> dict:
     if confirmado != ajustes.destino:
         raise ErrorGrafo("La confirmación no coincide con el destino configurado de Neo4j.")
     nodos, aristas = _filas(catalogo)
-    huella = hashlib.sha256(json.dumps(catalogo.model_dump(), sort_keys=True).encode("utf-8")).hexdigest()
+    huella = huella_catalogo(catalogo)
     with sesion_neo4j(ajustes, WRITE_ACCESS) as sesion:
         # Neo4j separa las escrituras de esquema de las escrituras de datos.
         with sesion.begin_transaction(timeout=20) as tx:
