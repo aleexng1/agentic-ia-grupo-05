@@ -150,6 +150,25 @@ def _obtener_respaldo():
     return ChatGoogleGenerativeAI(model=nombre, temperature=TEMPERATURA, max_retries=1, timeout=20)
 
 
+TIEMPO_MAXIMO_LLM_SEG = 20
+
+
+def _limitar_llamadas(llm, reintentos: int):
+    """Fija un tiempo máximo por llamada y pocos reintentos al modelo principal.
+
+    Por defecto ChatGoogleGenerativeAI no tiene timeout y reintenta 6 veces: ante un 504 de
+    Gemini el turno se quedaba esperando y el tope de 90 s de /chat lo cortaba antes de que
+    entrara el respaldo. LangChain lee estos atributos en cada solicitud, así que no hace
+    falta reconstruir el cliente. Si el objeto no los tiene (un modelo de prueba), no se toca.
+    """
+    campos = getattr(type(llm), "model_fields", {})
+    if "timeout" in campos:
+        llm.timeout = TIEMPO_MAXIMO_LLM_SEG
+    if "max_retries" in campos:
+        llm.max_retries = reintentos
+    return llm
+
+
 def _modelos_react() -> list[tuple[str, object]]:
     """[("principal", modelo), ("respaldo", modelo)] con las herramientas ya enlazadas.
 
@@ -157,8 +176,9 @@ def _modelos_react() -> list[tuple[str, object]]:
     para saber CUÁL respondió: si fue el respaldo, el turno termina como "fallback".
     (Igual que hace el router de Alex con with_structured_output.)
     """
-    modelos = [("principal", obtener_llm().bind_tools(HERRAMIENTAS))]
     respaldo = _obtener_respaldo()
+    principal = _limitar_llamadas(obtener_llm(), reintentos=1 if respaldo is not None else 2)
+    modelos = [("principal", principal.bind_tools(HERRAMIENTAS))]
     if respaldo is not None:
         modelos.append(("respaldo", respaldo.bind_tools(HERRAMIENTAS)))
     return modelos
