@@ -505,6 +505,17 @@ def test_seguimiento_interrumpido_no_duplica_post_y_conserva_id(pagina, accion):
 
 
 def test_cancelar_entre_consultas_no_dispara_otro_get(pagina):
+    # Controlar el temporizador para evitar una carrera con Chromium.
+    pagina.js("""
+        const programarPrueba = window.setTimeout;
+        window.setTimeout = (fn, ms, ...args) => {
+            if (ms === 1500) {
+                mock.plazos.push({fn, ms});
+                return programarPrueba(() => {}, 60000);
+            }
+            return programarPrueba(fn, ms, ...args);
+        };
+    """)
     pagina.js("guardar(); preparar202(progreso()); enviar('Consulta')")
     pagina.espera("mock.plazos.some(p => p.ms === 1500)")
     pagina.js("$('cancelar').click(); mock.plazos.find(p => p.ms === 1500).fn()")
@@ -636,3 +647,76 @@ def test_responsive_en_chromium_con_adjunto_y_trazabilidad(chrome, ancho, alto):
     """)
     captura = base64.b64decode(chrome.cdp("Page.captureScreenshot", format="png")["data"])
     assert captura[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", captura[16:24]) == (ancho, alto)
+
+
+@pytest.mark.parametrize("asincrono", [False, True])
+@pytest.mark.parametrize("estado", ["ok", "error"])
+def test_frontend_reposicion_fondo(pagina, asincrono, estado):
+    respuesta = (
+        "Solicitud REP-FR001: $17.300 CLP"
+        if estado == "ok"
+        else "No se pudo generar la solicitud de reposicion."
+    )
+    datos = {
+        "ruta": "reposicion_fondo",
+        "estado_final": estado,
+        "respuesta": respuesta,
+    }
+
+    if asincrono:
+        pagina.js(
+            f"guardar(); preparar202(terminal('{estado}', "
+            f"{json.dumps(datos)})); enviar('Consulta')"
+        )
+    else:
+        pagina.js(
+            f"guardar(); mock.cola.push({{datos: {json.dumps(datos)}}}); "
+            "enviar('Consulta')"
+        )
+
+    pagina.espera(
+        f"Boolean(document.querySelector('.etiqueta.{estado}'))"
+    )
+
+    texto = pagina.js("$('conversacion').textContent")
+
+    assert "Reposici\u00f3n de fondo" in texto
+    assert respuesta in texto
+    assert "Ruta no disponible" not in texto
+    assert not pagina.js("Boolean(document.querySelector('.veredicto'))")
+    assert ID in pagina.js("document.querySelector('.detalles').textContent")
+
+    assert pagina.js("mock.llamadas.map(l => l.opciones.method)") == (
+        ["POST", "GET"] if asincrono else ["POST"]
+    )
+
+    if estado == "ok":
+        fila = {
+            "id_ejecucion": ID,
+            "fecha": "2026-11-29T20:00:00-03:00",
+            "ruta": "reposicion_fondo",
+            "estado_final": "ok",
+            "pasos": 0,
+            "herramientas_usadas": [
+                "leer_registro_veredictos",
+                "delegar_tesoreria",
+            ],
+            "hubo_a2a": True,
+            "duracion_ms": 1500,
+        }
+
+        pagina.js(
+            f"mock.cola.push({{datos: {json.dumps(fila)}}}); "
+            "document.querySelector('.detalles summary').click(); "
+            "document.querySelector('.detalles button').click()"
+        )
+
+        pagina.espera(
+            "document.querySelector('.detalles [role=status]')"
+            ".textContent === 'Registro recibido.'"
+        )
+
+        detalles = pagina.js("document.querySelector('.detalles').textContent")
+
+        assert "delegar_tesoreria" in detalles
+        assert "leer_registro_veredictos" in detalles

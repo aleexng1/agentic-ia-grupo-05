@@ -9,6 +9,7 @@ import warnings
 from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
+from typing import NamedTuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -26,12 +27,48 @@ SENSIBLE = re.compile(
     r"(?:[_-]\w+)?\s*[\"']?\s*[:=]",
     re.I,
 )
+
+
+class Caso(NamedTuple):
+    nombre: str
+    carpeta: str
+    pregunta: str
+    hechos: tuple[str, ...]
+    herramientas: list[str]
+    recorrido: str | None = None
+
+
+_TOPE_P03 = ("El tope documental para Hotel en P03", "$325.000 CLP por documento")
 CASOS = (
-    ("ampliacion-rag", "¿Cuál es el tope de hotel para un viaje interno entre sedes (P02)?",
-     "P02", ("$445.000 CLP por documento",), ["buscar_politica"]),
-    ("ampliacion-graphrag", "¿Cuál es el tope de hotel para Jefe de tienda en P03?",
-     "P03", ("Jefe de tienda → Jefatura → P03:hotel", "$325.000 CLP",
-             "propuesta organizacional ficticia, pendiente de aprobación"), ["tope_para", "buscar_politica"]),
+    Caso(
+        "rag-documental", "ampliacion-rag",
+        "¿Cuál es el tope de hotel para un viaje externo (P03)?",
+        _TOPE_P03, ["buscar_politica"],
+    ),
+    Caso(
+        "graphrag-convencional", "ampliacion-graphrag",
+        "¿Cuál es el tope de hotel para un jefe de tienda en un viaje externo (P03)?",
+        (*_TOPE_P03, "supuestos organizacionales confirmados para el caso ficticio"),
+        ["tope_para", "buscar_politica"],
+        "En GraphRAG, Jefe de tienda → Jefatura → P03:hotel",
+    ),
+    Caso(
+        "graphrag-fondos", "ampliacion-graphrag",
+        "¿Le alcanza el fondo FR-020 a su responsable para una noche de hotel en un viaje externo (P03)?",
+        (
+            *_TOPE_P03,
+            "Supuesto académico confirmado para el caso: fondos_ficticios.json dice «Jefatura de Tiendas (ficticia)»; "
+            "para el caso la ejerce un Jefe de tienda (nivel Jefatura), único cargo de Tiendas del catálogo.",
+            "El vínculo fondo–cargo no sale del documento normativo",
+            "supera el saldo inicial ficticio de $20.000 CLP",
+            "[Fuente del saldo inicial: datos/fondos_ficticios.json]",
+            "El saldo inicial no es el saldo actual; el saldo operativo corresponde al MCP de fondos",
+            "El tope no equivale necesariamente al costo de una noche",
+        ),
+        ["recorrido_fondo", "buscar_politica"],
+        "GraphRAG recuperó de Neo4j FR-020 (Jefatura de Tiendas; para el caso, Jefe de tienda) → "
+        "Jefatura → P03:hotel → Tope (tope:POL-RG-01:1.6:P03:hotel)",
+    ),
 )
 
 
@@ -93,7 +130,7 @@ def proyeccion(datos, clave, hilo):
     herramientas = datos.get("herramientas_usadas")
     if isinstance(herramientas, list):
         salida["herramientas_usadas"] = [
-            h if h in ("buscar_politica", "tope_para") else "[herramienta no esperada]"
+            h if h in ("buscar_politica", "tope_para", "recorrido_fondo") else "[herramienta no esperada]"
             for h in herramientas[:16]
         ]
     for campo in ("fecha", "inicio", "fin"):
@@ -142,14 +179,14 @@ def consultar(http, base, ruta, limite, clave=None, cuerpo=None):
 
 
 def ejecutar_caso(caso, health, http, base, clave, segundos):
-    _, pregunta, politica, hechos, herramientas = caso
     inicio = time.monotonic()
     limite = inicio + segundos
     hilo = f"evidencia-{uuid4()}"
-    entrada = {"thread_id": hilo, "texto": pregunta}  # Sin gasto, imagen, fondos ni veredictos.
-    fuente = f"datos/politica_ficticia.md#{politica}"
-    prueba = {"health": health, "entrada": entrada, "fuente_esperada": fuente,
-              "herramientas_esperadas": herramientas, "consultas_seguimiento": 0, "resultado": "FAIL"}
+    entrada = {"thread_id": hilo, "texto": caso.pregunta}  # Sin gasto ni imagen.
+    fuente = "datos/politica_ficticia.md#P03"
+    prueba = {"caso": caso.nombre, "health": health, "entrada": entrada, "fuente_esperada": fuente,
+              "herramientas_esperadas": caso.herramientas, "recorrido_esperado": caso.recorrido,
+              "consultas_seguimiento": 0, "resultado": "FAIL"}
 
     def leer(ruta, espera=200, **kwargs):
         codigo, recibido = consultar(http, base, ruta, limite, clave, **kwargs)
@@ -199,9 +236,11 @@ def ejecutar_caso(caso, health, http, base, clave, segundos):
             "thread_id": recibido.get("thread_id") == hilo and fila.get("thread_id", hilo) == hilo,
             "ruta": recibido.get("ruta") == fila.get("ruta") == "consulta_politica",
             "estado_final": recibido.get("estado_final") == fila.get("estado_final") == "ok",
-            "herramientas": recibido.get("herramientas_usadas") == fila.get("herramientas_usadas") == herramientas,
+            "herramientas": recibido.get("herramientas_usadas") == fila.get("herramientas_usadas") == caso.herramientas,
             "fuente": f"[Fuente: {fuente}]" in texto,
-            "respuesta": all(hecho in texto for hecho in hechos),
+            "respuesta": all(hecho in texto for hecho in caso.hechos),
+            "recorrido": caso.recorrido in texto if caso.recorrido else "→" not in texto,
+            "contraste_documental": "recorrido_fondo" in caso.herramientas or "FR-020" not in texto,
             "solo_consulta": recibido.get("hubo_a2a") is False and fila.get("hubo_a2a") is False
             and recibido.get("veredicto") is None,
             "fila_persistida": isinstance(prueba["registro"].get("fecha"), str)
@@ -244,23 +283,33 @@ def main():
         return 1
 
     raiz = Path(__file__).resolve().parents[1]
-    sello = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    sello = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     correcto = True
+    ids = set()
     for caso in CASOS:
         prueba = ejecutar_caso(caso, {"http": codigo, "ok": True}, http, base, clave, args.espera)
+        id_ = prueba.get("id_ejecucion")
+        if id_ in ids:
+            prueba["resultado"] = "FAIL"
+            prueba["observacion"] = "El servidor reutilizó el id_ejecucion de otro caso."
+        if id_ is not None:
+            ids.add(id_)
         prueba["captura_utc"] = datetime.now(timezone.utc).isoformat()
-        destino = raiz / caso[0] / f"captura-{sello}.json"
+        destino = raiz / caso.carpeta / f"captura-{sello}-{caso.nombre}.json"
         try:
             with destino.open("x", encoding="utf-8") as archivo:
                 json.dump(prueba, archivo, ensure_ascii=False, indent=2)
                 archivo.write("\n")
         except OSError:
-            print(f"No se pudo guardar {caso[0]}/{destino.name}; no se sobrescriben archivos.")
+            print(f"No se pudo guardar {caso.carpeta}/{destino.name}; no se sobrescriben archivos.")
             return 1
-        print(f"{caso[0]}/{destino.name}: {prueba['resultado']}")
+        print(f"{caso.carpeta}/{destino.name}: {prueba['resultado']}")
         correcto = correcto and prueba["resultado"] == "PASS"
         if prueba.get("interrumpida"):
             return 130
+        if not prueba.get("validaciones"):
+            print("Serie detenida: no se pudo cotejar la respuesta terminal con el registro.")
+            return 1
     return 0 if correcto else 1
 
 

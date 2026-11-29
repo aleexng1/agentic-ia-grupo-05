@@ -1,7 +1,6 @@
 """Plan offline o carga autorizada del grafo Cargo → Nivel → Categoría → Tope."""
 
 import argparse
-import hashlib
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -10,11 +9,12 @@ from neo4j import WRITE_ACCESS
 
 from src.conocimiento.grafo.catalogo import (
     PROYECTO,
-    RELACIONES,
     RUTA_CATALOGO,
     Catalogo,
+    CatalogoV1,
     ErrorCatalogo,
     conteos,
+    huella_catalogo,
     id_tope,
     leer_catalogo,
     normalizar,
@@ -26,12 +26,6 @@ _RESTRICCION = """
 CREATE CONSTRAINT g05_c2_graphrag_proyecto_id IF NOT EXISTS
 FOR (n:Grupo05C2GraphRAG) REQUIRE (n.proyecto, n.id) IS UNIQUE
 """
-_OTRA_HUELLA = """
-MATCH (n:Grupo05C2GraphRAG {proyecto: $proyecto})
-WHERE n.huella IS NULL OR n.huella <> $huella
-RETURN count(n) AS total
-"""
-
 # Solo se interpola estructura fija del código. Los datos entran exclusivamente por parámetros.
 _NODOS = {
     etiqueta: f"""
@@ -55,14 +49,22 @@ _ARISTAS = {
         ("TIENE_TOPE", "Categoria", "Tope"),
     )
 }
-_CONTAR_NODOS = """
-MATCH (n:Grupo05C2GraphRAG {proyecto: $proyecto}) RETURN count(n) AS total
-"""
-_CONTAR_RELACIONES = """
-MATCH (:Grupo05C2GraphRAG {proyecto: $proyecto})-[r {proyecto: $proyecto}]->
-      (:Grupo05C2GraphRAG {proyecto: $proyecto})
-WHERE type(r) IN $tipos
-RETURN count(r) AS total
+# Las etiquetas y el proyecto delimitan el inventario. El tipo reservado de la
+# extensión se inspecciona por separado, incluso si perdió su propiedad proyecto.
+_INVENTARIO = """
+MATCH (n)
+WHERE n:Grupo05C2GraphRAG OR n.proyecto = $proyecto
+RETURN labels(n) AS etiquetas, properties(n) AS propiedades,
+       null AS tipo, null AS origen, null AS destino
+UNION ALL
+MATCH (a)-[r]->(b)
+WHERE type(r) <> 'FONDO_VINCULADO_A_CARGO_PROPUESTO' AND (
+    r.proyecto = $proyecto OR a:Grupo05C2GraphRAG OR b:Grupo05C2GraphRAG
+    OR a.proyecto = $proyecto OR b.proyecto = $proyecto
+)
+RETURN null AS etiquetas, properties(r) AS propiedades, type(r) AS tipo,
+       CASE WHEN a:Grupo05C2GraphRAG AND a.proyecto = $proyecto THEN a.id END AS origen,
+       CASE WHEN b:Grupo05C2GraphRAG AND b.proyecto = $proyecto THEN b.id END AS destino
 """
 
 
@@ -76,7 +78,7 @@ def confirmar_carga(destino: str):
         _DESTINO_CONFIRMADO.reset(token)
 
 
-def _filas(catalogo: Catalogo) -> tuple[dict, dict]:
+def _filas(catalogo: Catalogo | CatalogoV1) -> tuple[dict, dict]:
     org = catalogo.organizacion_ficticia
     normativa = catalogo.normativa
     nodos = {
@@ -113,6 +115,41 @@ def _filas(catalogo: Catalogo) -> tuple[dict, dict]:
     return nodos, aristas
 
 
+def _validar_inventario(inventario: list[dict], nodos: dict, aristas: dict, huella: str) -> None:
+    esperados = {
+        (None, fila["id"], None): (
+            {"Grupo05C2GraphRAG", etiqueta}, {**fila, "proyecto": PROYECTO, "huella": huella},
+        )
+        for etiqueta, filas in nodos.items() for fila in filas
+    }
+    esperados.update({
+        (tipo, fila["origen"], fila["destino"]): (
+            set(), {"proyecto": PROYECTO, "origen_datos": fila["origen_datos"]},
+        )
+        for tipo, filas in aristas.items() for fila in filas
+    })
+    mensaje = "El inventario de GraphRAG no coincide con el catálogo; no se repararán datos existentes."
+    for fila in inventario:
+        propiedades = fila["propiedades"]
+        if fila["tipo"] is None:
+            if propiedades.get("huella") != huella:
+                raise ErrorGrafo("Ya existe otro catálogo del proyecto. No se actualizará automáticamente.")
+            clave = (None, propiedades.get("id"), None)
+        else:
+            clave = (fila["tipo"], fila["origen"], fila["destino"])
+        if not all(p is None or isinstance(p, str) for p in clave):
+            raise ErrorGrafo(mensaje)
+        etiquetas_ref, propiedades_ref = esperados.pop(clave, (None, {}))
+        if (
+            set(fila["etiquetas"] or ()) != etiquetas_ref
+            or propiedades != propiedades_ref
+            or any(type(propiedades[k]) is not type(valor) for k, valor in propiedades_ref.items())
+        ):
+            raise ErrorGrafo(mensaje)
+    if esperados:
+        raise ErrorGrafo(mensaje)
+
+
 def cargar_grafo(ruta_datos: str) -> dict:
     """Carga una propuesta validada, solo con confirmación humana del destino exacto."""
     confirmado = _DESTINO_CONFIRMADO.get()
@@ -123,29 +160,23 @@ def cargar_grafo(ruta_datos: str) -> dict:
     if confirmado != ajustes.destino:
         raise ErrorGrafo("La confirmación no coincide con el destino configurado de Neo4j.")
     nodos, aristas = _filas(catalogo)
-    huella = hashlib.sha256(json.dumps(catalogo.model_dump(), sort_keys=True).encode("utf-8")).hexdigest()
+    huella = huella_catalogo(catalogo)
     with sesion_neo4j(ajustes, WRITE_ACCESS) as sesion:
         # Neo4j separa las escrituras de esquema de las escrituras de datos.
         with sesion.begin_transaction(timeout=20) as tx:
             tx.run(_RESTRICCION).consume()
             tx.commit()
         with sesion.begin_transaction(timeout=10) as tx:
-            if tx.run(_OTRA_HUELLA, proyecto=PROYECTO, huella=huella).single(strict=True)["total"]:
-                raise ErrorGrafo("Ya existe otro catálogo del proyecto. No se actualizará automáticamente.")
-            for etiqueta, filas in nodos.items():
-                tx.run(_NODOS[etiqueta], proyecto=PROYECTO, filas=filas, huella=huella).consume()
-            for tipo, filas in aristas.items():
-                tx.run(_ARISTAS[tipo], proyecto=PROYECTO, filas=filas).consume()
-            totales = {
-                "nodos": tx.run(_CONTAR_NODOS, proyecto=PROYECTO).single(strict=True)["total"],
-                "relaciones": tx.run(
-                    _CONTAR_RELACIONES, proyecto=PROYECTO, tipos=list(RELACIONES)
-                ).single(strict=True)["total"],
-            }
-            if totales != conteos(catalogo):
-                raise ErrorGrafo("Los conteos del proyecto no coinciden; se canceló la carga de datos.")
+            inventario = tx.run(_INVENTARIO, proyecto=PROYECTO).data()
+            if not inventario:
+                for etiqueta, filas in nodos.items():
+                    tx.run(_NODOS[etiqueta], proyecto=PROYECTO, filas=filas, huella=huella).consume()
+                for tipo, filas in aristas.items():
+                    tx.run(_ARISTAS[tipo], proyecto=PROYECTO, filas=filas).consume()
+                inventario = tx.run(_INVENTARIO, proyecto=PROYECTO).data()
+            _validar_inventario(inventario, nodos, aristas, huella)
             tx.commit()
-    return totales
+    return conteos(catalogo)
 
 
 def main(argv: list[str] | None = None) -> None:
