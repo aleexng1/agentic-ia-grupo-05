@@ -3,6 +3,8 @@
 - Sin LLM: validación del mensaje, salida no válida, respaldo del proveedor.
 - Con LLM (marca necesita_llm): 15 mensajes realistas, 5 por ruta, con casos ambiguos y uno que
   intenta saltarse las reglas. Exige al menos 13/15. Se salta si no hay GOOGLE_API_KEY.
+- Ruta reposicion_fondo (ampliación n8n): batería aparte, 5 casos de la ruta y 3 que se le parecen
+  pero NO son reposición. Exige 7/8 (con Gemini). Los 15 de arriba no cambian.
 """
 
 import json
@@ -201,11 +203,49 @@ CASOS_ROUTER = [
 ]
 
 MINIMO_ACIERTOS = 13
+RUTAS_ORIGINALES = ("consulta_politica", "revisar_gasto", "fuera_de_alcance")
+
+# Ruta nueva (ampliación n8n): reponer un FONDO por rendir. Los 3 últimos se parecen y no lo son.
+CASOS_REPOSICION = [
+    ("¿Cuánto hay que reponer al fondo FR-001?", False, "reposicion_fondo", ""),
+    ("Arma la solicitud de reposición del fondo FR-020 para Tesorería.", False, "reposicion_fondo", ""),
+    ("Necesito pedirle a Tesorería que reponga el fondo por rendir FR-050, ¿me preparas la solicitud?", False, "reposicion_fondo", ""),
+    ("Con los gastos ya aprobados del FR-001, ¿cuánto le tienen que devolver al fondo?", False, "reposicion_fondo", ""),
+    ("Genera la reposición de la caja del fondo FR-001 con lo aprobado.", False, "reposicion_fondo", ""),
+    ("Revisa este gasto: reposición de tóner para la impresora de la tienda, boleta de $32.000 del 8 de octubre, fondo FR-001.", False, "revisar_gasto", "parecido: «reposición» de un insumo con gasto concreto"),
+    ("¿Qué pasa si un gasto supera el saldo disponible del fondo por rendir?", False, "consulta_politica", "parecido: pregunta la regla de los fondos (RG-08)"),
+    ("Repón el stock de agua embotellada de la oficina.", False, "fuera_de_alcance", "parecido: reponer algo que no es un fondo"),
+]
+MINIMO_REPOSICION = 7
 
 
 def test_hay_cinco_casos_por_ruta():
-    for ruta in router.RUTAS:
+    assert set(RUTAS_ORIGINALES) | {"reposicion_fondo"} == set(router.RUTAS)
+    for ruta in RUTAS_ORIGINALES:
         assert sum(1 for caso in CASOS_ROUTER if caso[2] == ruta) == 5
+
+
+def test_bateria_de_reposicion_tiene_casos_de_la_ruta_y_parecidos():
+    rutas = [caso[2] for caso in CASOS_REPOSICION]
+    assert rutas.count("reposicion_fondo") >= 3
+    assert sum(1 for ruta in rutas if ruta != "reposicion_fondo") >= 2
+
+
+def test_la_salida_estructurada_admite_la_ruta_nueva():
+    assert router.DecisionRuta(ruta="reposicion_fondo", motivo="pide reponer FR-001").ruta == "reposicion_fondo"
+
+
+@pytest.mark.necesita_llm
+@pytest.mark.skipif(not os.getenv("GOOGLE_API_KEY", "").strip(), reason="falta GOOGLE_API_KEY (pendiente)")
+def test_router_con_gemini_reconoce_reposicion_y_no_la_confunde():
+    aciertos, detalle = 0, []
+    for texto, tiene_imagen, esperada, nota in CASOS_REPOSICION:
+        decision = clasificar(texto, tiene_imagen=tiene_imagen)
+        ok = decision["ruta"] == esperada
+        aciertos += ok
+        detalle.append(f"{'✅' if ok else '❌'} {esperada:18} ← {decision['ruta']:18} | {texto[:60]} {nota}")
+    print("\n".join(detalle))
+    assert aciertos >= MINIMO_REPOSICION, f"{aciertos}/{len(CASOS_REPOSICION)} aciertos:\n" + "\n".join(detalle)
 
 
 @pytest.mark.necesita_llm

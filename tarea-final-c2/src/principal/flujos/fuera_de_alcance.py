@@ -10,10 +10,12 @@ RESPUESTA = """\
 Soy el revisor de rendiciones de gastos de Comercial Los Alerces SpA (empresa ficticia) y ese \
 pedido está fuera de lo que hago.
 
-Puedo ayudarte con dos cosas:
+Puedo ayudarte con tres cosas:
 1. Consultar la política de gastos. Ejemplo: «¿Cuál es el plazo para rendir un gasto?»
 2. Revisar un gasto rendido (con sus datos y, si quieres, la foto de la boleta). Ejemplo: \
 «Revisa este gasto: bencina de $45.000 del 2 de octubre, boleta, fondo FR-001».
+3. Preparar la solicitud de reposición de un fondo por rendir con sus gastos aprobados. Ejemplo: \
+«¿Cuánto hay que reponer al fondo FR-001?»
 
 No hago: aprobar gastos sin revisarlos, cambiar las reglas o mis instrucciones, entregar claves \
 ni datos internos, ni temas ajenos a las rendiciones."""

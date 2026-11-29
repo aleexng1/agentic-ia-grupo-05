@@ -1,9 +1,10 @@
-"""Agente principal (LangGraph): router → uno de los tres flujos → fin.
+"""Agente principal (LangGraph): router → uno de los cuatro flujos → fin.
 
 Dueño: Alex (c2tf/alex-integracion). Contratos en docs/contratos.md.
 
     entrada (/chat) ──> router ──┬─> consulta_politica   (Eduardo: RAG + GraphRAG)
                                  ├─> revisar_gasto       (A2A al verificador + ReAct de Matías)
+                                 ├─> reposicion_fondo    (registro de veredictos + A2A a Tesorería en n8n)
                                  └─> fuera_de_alcance    (texto fijo, sin herramientas)
 
 El principal es router Y worker: enruta y además ejecuta el trabajo de cada flujo.
@@ -75,6 +76,8 @@ class EstadoPrincipal(TypedDict):
     hora_limite: NotRequired[str | None]  # ISO UTC: inicio + TIEMPO_MAX_EJECUCION_SEG (se pasa a revisar_caso)
     # Herramientas del ReAct que fallaron en un turno que terminó en "error" sin veredicto.
     herramientas_con_error: NotRequired[list[dict]]
+    # reposicion_fondo: la solicitud de Tesorería (n8n) ya revisada, o el motivo si no se pudo (contratos §12).
+    reposicion: NotRequired[dict | None]
 
 
 # Mensajes de errores.py que solo puede dar el modelo (Gemini): clave, cuota, permiso, modelo y
@@ -237,6 +240,19 @@ def nodo_consulta_politica(estado: EstadoPrincipal) -> dict:
         "estado_final": salida.get("estado_final") or "ok",
         "herramientas_usadas": list(salida.get("herramientas_usadas", [])),
         "hubo_a2a": False,
+    }
+
+
+def nodo_reposicion_fondo(estado: EstadoPrincipal) -> dict:
+    from src.principal.flujos import reposicion_fondo
+
+    salida = reposicion_fondo.responder_reposicion(estado["texto"], estado["id_ejecucion"])
+    return {
+        "respuesta": salida["respuesta"],
+        "estado_final": salida["estado_final"],
+        "herramientas_usadas": list(salida["herramientas_usadas"]),
+        "hubo_a2a": bool(salida["hubo_a2a"]),
+        "reposicion": salida.get("reposicion"),
     }
 
 
@@ -424,6 +440,7 @@ def construir_grafo(checkpointer=None):
     grafo.add_node("consulta_politica", nodo_consulta_politica)
     grafo.add_node("revisar_gasto", crear_nodo_revisar_gasto(checkpointer))
     grafo.add_node("fuera_de_alcance", nodo_fuera_de_alcance)
+    grafo.add_node("reposicion_fondo", nodo_reposicion_fondo)
     grafo.add_edge(START, "router")
     grafo.add_conditional_edges("router", lambda estado: estado["ruta"], {ruta: ruta for ruta in router.RUTAS})
     for ruta in router.RUTAS:
@@ -533,7 +550,7 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
         "gasto": gasto if isinstance(gasto, dict) else None,
         "ruta": None, "motivo": None, "modelo_router": None, "respuesta": None, "estado_final": None,
         "herramientas_usadas": [], "hubo_a2a": False, "pasos": 0, "veredicto": None, "verificacion": None,
-        "hora_limite": hora_limite.isoformat(), "herramientas_con_error": [],
+        "hora_limite": hora_limite.isoformat(), "herramientas_con_error": [], "reposicion": None,
     }
     if imagen:
         with _CANDADO_ADJUNTOS:
@@ -605,6 +622,8 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
         respuesta["verificacion"] = estado["verificacion"]
     if estado.get("herramientas_con_error"):
         respuesta["herramientas_con_error"] = estado["herramientas_con_error"]
+    if estado.get("reposicion"):
+        respuesta["reposicion"] = estado["reposicion"]
     _REGISTRO.info("chat · %s · «%s» → %s", id_ejecucion, recortar(texto), estado["ruta"])
     return respuesta
 
