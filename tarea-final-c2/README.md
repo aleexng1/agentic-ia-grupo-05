@@ -20,6 +20,7 @@ Documentos del grupo:
 - [docs/contratos.md](docs/contratos.md): formatos de `/chat`, de A2A y de la tabla `ejecuciones`.
 - [docs/medicion-tiempos.md](docs/medicion-tiempos.md): tiempos medidos y presupuesto para Heroku.
 - [docs/despliegue.md](docs/despliegue.md): lista de chequeo del despliegue en Heroku y ventana del #119.
+- [docs/diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md): revisión de solo lectura del Heroku actual antes del deploy final.
 
 ---
 
