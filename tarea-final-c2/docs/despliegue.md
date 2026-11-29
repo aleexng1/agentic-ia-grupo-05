@@ -38,10 +38,20 @@ por los nombres de las apps.
 | `MAX_EJECUCIONES_SIMULTANEAS` | Ejecuciones a la vez en el proceso | `4` |
 | `FORZAR_FALLO_A2A` | Solo para la evidencia de fallo controlado | `0` |
 | `MOSTRAR_TRAZAS` | Traza paso a paso del ReAct en `heroku logs` (ver abajo) | `1` |
+| `N8N_WEBHOOK_URL` | Base del agente de Tesorería en n8n (`https://<n8n>/webhook/c2tf-tesoreria`), ampliación n8n (contratos §12) | *(la de la instancia)* |
+| `TOKEN_A2A_N8N` | Token Bearer del canal con n8n. **Distinto de `TOKEN_A2A`** e igual al de la credencial `c2tf-tesoreria-token` de n8n | *(secreto)* |
+| `TIMEOUT_N8N_SEG` | Espera máxima a n8n | `15` |
 | `PYTHONUNBUFFERED` | Que las trazas (`print`) salgan en orden con el log, sin esperar el búfer | `1` |
 
 **Un solo proceso web en el principal:** 1 dyno `web`, sin `--workers` y con `WEB_CONCURRENCY=1`.
 El estado `en_proceso` de `/chat` vive en la memoria del proceso (contratos §2).
+
+**Ampliación n8n (reposición de fondo).** Solo en el principal: `N8N_WEBHOOK_URL` y `TOKEN_A2A_N8N`
+(y `TIMEOUT_N8N_SEG`, opcional). `N8N_BASE_URL` y `N8N_API_KEY` **no** van a Heroku: son solo para
+administrar n8n. Después del deploy, «¿Cuánto hay que reponer al fondo FR-001?» por `/chat` debe dar
+`ruta = reposicion_fondo` y `hubo_a2a = true`. Con el registro vacío, responde «No hay nada que reponer».
+La ruta nueva entra al `CHECK` de `ejecuciones` con la misma migración del #123: busca otra vez
+«CHECK de ruta actualizado» en `heroku logs` después de ese deploy.
 
 **`MOSTRAR_TRAZAS=1` en el principal.** Sirve para dos evidencias:
 - **la del despliegue:** se ve en `heroku logs` qué flujo corrió (`llm`, `observacion`, `juez`, `registro`…);
@@ -73,7 +83,7 @@ revisar_nombres() {  # $1 = principal | verificador, $2 = app
 import json, sys
 nombres = set(json.load(sys.stdin))
 comunes = {'APP_BASE', 'APP_MODULE', 'GOOGLE_API_KEY', 'MODELO_PRINCIPAL', 'NIVEL_RAZONAMIENTO', 'TOKEN_A2A', 'URL_VERIFICADOR', 'WEB_CONCURRENCY'}
-solo_principal = {'API_KEY_SERVICIO', 'MODELO_RESPALDO', 'EMBEDDING_MODEL', 'DATABASE_URL', 'REDIS_URL', 'REDIS_PREFIJO', 'NEO4J_URI', 'NEO4J_USER', 'NEO4J_PASSWORD', 'NEO4J_DATABASE', 'MAX_PASOS_REACT', 'TIMEOUT_ROUTER_SEG', 'TIMEOUT_A2A_SEG', 'TIEMPO_MAX_EJECUCION_SEG', 'MAX_EJECUCIONES_SIMULTANEAS', 'FORZAR_FALLO_A2A', 'MOSTRAR_TRAZAS', 'PYTHONUNBUFFERED'}
+solo_principal = {'API_KEY_SERVICIO', 'MODELO_RESPALDO', 'EMBEDDING_MODEL', 'DATABASE_URL', 'REDIS_URL', 'REDIS_PREFIJO', 'NEO4J_URI', 'NEO4J_USER', 'NEO4J_PASSWORD', 'NEO4J_DATABASE', 'MAX_PASOS_REACT', 'TIMEOUT_ROUTER_SEG', 'TIMEOUT_A2A_SEG', 'TIEMPO_MAX_EJECUCION_SEG', 'MAX_EJECUCIONES_SIMULTANEAS', 'FORZAR_FALLO_A2A', 'MOSTRAR_TRAZAS', 'PYTHONUNBUFFERED', 'N8N_WEBHOOK_URL', 'TOKEN_A2A_N8N', 'TIMEOUT_N8N_SEG'}
 esperados = comunes | (solo_principal if sys.argv[1] == 'principal' else set())
 print(sys.argv[1], '· faltan:', sorted(esperados - nombres) or '-', '· otros (¿mal escritos?):', sorted(nombres - comunes - solo_principal) or '-')" "$1"
 }
@@ -87,7 +97,7 @@ heroku config:get TOKEN_A2A -a <app-principal> | sha256sum
 heroku config:get TOKEN_A2A -a <app-verificador> | sha256sum
 
 # Valores NO secretos, para confirmarlos:
-for v in MAX_PASOS_REACT TIMEOUT_ROUTER_SEG TIEMPO_MAX_EJECUCION_SEG WEB_CONCURRENCY FORZAR_FALLO_A2A MOSTRAR_TRAZAS PYTHONUNBUFFERED; do
+for v in MAX_PASOS_REACT TIMEOUT_ROUTER_SEG TIEMPO_MAX_EJECUCION_SEG WEB_CONCURRENCY FORZAR_FALLO_A2A MOSTRAR_TRAZAS PYTHONUNBUFFERED TIMEOUT_N8N_SEG; do
   echo "$v=$(heroku config:get $v -a <app-principal>)"; done
 
 # Un solo dyno web (esperado: una línea web.1) y un solo worker de uvicorn:

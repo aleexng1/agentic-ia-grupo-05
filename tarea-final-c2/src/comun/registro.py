@@ -106,7 +106,8 @@ def conectar_postgres() -> psycopg.Connection:
 ESTADOS_FINALES = ("ok", "bloqueado", "fallback", "error")
 # "sin_ruta": el turno falló antes de que el router eligiera (contratos §7). Agregado por Alex,
 # con autorización, en c2tf/alex-check-sin-ruta: sin él, la fila de una falla del router se rechazaba.
-RUTAS = ("consulta_politica", "revisar_gasto", "fuera_de_alcance", "sin_ruta")
+# "reposicion_fondo" (Alex, ampliación n8n): la migración de abajo ajusta el CHECK sola, como con "sin_ruta".
+RUTAS = ("consulta_politica", "revisar_gasto", "fuera_de_alcance", "reposicion_fondo", "sin_ruta")
 
 _ESQUEMA_EJECUCIONES = f"""
 CREATE TABLE IF NOT EXISTS ejecuciones (
