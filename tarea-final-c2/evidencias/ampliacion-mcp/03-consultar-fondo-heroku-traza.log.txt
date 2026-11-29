@@ -1,0 +1,184 @@
+﻿2026-11-29T21:15:52.507069+00:00 app[web.1]: 2026-11-29 21:15:52 INFO    [tarea_final] chat · 227cd0a2-05d4-4ef0-8873-5a00e33cc90d · aceptado en segundo plano (tope 90 s)
+2026-11-29T21:15:52.507671+00:00 app[web.1]: INFO:     [ip oculta]:0 - "POST /chat HTTP/1.1" 202 Accepted
+2026-11-29T21:15:52.508311+00:00 heroku[router]: at=info method=POST path="/chat" host=grupo05-tf-principal-seba-693519082f42.herokuapp.com request_id=ed99667f-7818-51eb-e880-4d455414ca0d fwd="[ip oculta]" dyno=web.1 connect=1ms service=3ms status=202 bytes=189 protocol=http1.1 tls=true tls_version=tls1.3
+2026-11-29T21:15:52.586636+00:00 app[web.1]: /app/.heroku/python/lib/python3.12/site-packages/langchain_google_genai/chat_models.py:3919: UserWarning: Model 'gemini-3.5-flash-lite' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.
+2026-11-29T21:15:52.586638+00:00 app[web.1]: request = self._build_request_config(
+2026-11-29T21:15:53.379225+00:00 app[web.1]: 2026-11-29 21:15:53 INFO    [tarea_final] router · revisar_gasto · «Revisa este gasto rendido.» · principal
+2026-11-29T21:15:53.390403+00:00 app[web.1]: /app/.heroku/python/lib/python3.12/site-packages/langchain_google_genai/chat_models.py:3919: UserWarning: Model 'gemini-3.5-flash-lite' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.
+2026-11-29T21:15:53.390404+00:00 app[web.1]: request = self._build_request_config(
+2026-11-29T21:15:53.999468+00:00 app[web.1]: ── [llm] ──
+2026-11-29T21:15:53.999490+00:00 app[web.1]: {
+2026-11-29T21:15:53.999491+00:00 app[web.1]: "paso": 1,
+2026-11-29T21:15:53.999491+00:00 app[web.1]: "pide_herramientas": [
+2026-11-29T21:15:53.999492+00:00 app[web.1]: {
+2026-11-29T21:15:53.999492+00:00 app[web.1]: "name": "buscar_politica",
+2026-11-29T21:15:53.999493+00:00 app[web.1]: "args": {
+2026-11-29T21:15:53.999493+00:00 app[web.1]: "consulta": "peajes estacionamiento vehiculos empresa P02 P03 P04",
+2026-11-29T21:15:53.999494+00:00 app[web.1]: "k": 3
+2026-11-29T21:15:53.999494+00:00 app[web.1]: },
+2026-11-29T21:15:53.999494+00:00 app[web.1]: "id": "call_2448895673758407907",
+2026-11-29T21:15:53.999494+00:00 app[web.1]: "type": "tool_call"
+2026-11-29T21:15:53.999495+00:00 app[web.1]: }
+2026-11-29T21:15:53.999495+00:00 app[web.1]: ],
+2026-11-29T21:15:53.999495+00:00 app[web.1]: "texto": ""
+2026-11-29T21:15:53.999495+00:00 app[web.1]: }
+2026-11-29T21:15:54.197487+00:00 app[web.1]: ── [observacion] ──
+2026-11-29T21:15:54.197488+00:00 app[web.1]: {
+2026-11-29T21:15:54.197489+00:00 app[web.1]: "herramienta": "buscar_politica",
+2026-11-29T21:15:54.197535+00:00 app[web.1]: "resultado": "[{\"politica\": \"Flota de Camiones y Camionetas\", \"texto\": \"## Reglas generales\\n\\nEstas reglas aplican a todas las políticas, además de las reglas propias de cada una.\\n\\n**RG-01 — Documentos válidos.** Solo se aceptan **boleta** o **factura**. Se acepta **voucher** únicamente en taxi, aplicaciones de transporte (tipo Uber) y bus interurbano. Un voucher de cualquier otro tipo de comercio no es válido. En algunos sistemas el voucher aparece como tipo de documento **\\\"Otros\\\"**; se trata igual que un voucher. Un gasto con un documento no válido (según esta regla o según los documentos que exige cada política) se **rechaza**.\\n\\n**RG-02 — Solo gastos laborales.** Se prohíbe rendir gastos personales: compras para uso propio, alcohol, regalos personales, multas de tránsito de vehículos personales o de arriendo, propinas sobre el 10%, la alimentación individual en el lugar de trabajo, sin viaje ni reunión. Un gasto personal se **rechaza**.\\n\\n**RG-03 — Plazo de rendición.** El gasto se rinde en el mismo mes en que se hizo o, como máximo, hasta el **día 10 del mes siguiente**. Fuera de ese plazo el gasto se **rechaza**, salvo que el informe incluya el visto bueno escrito del Gerente General; en ese caso queda **observado** para revisión.\\n\\n**RG-04 — Segregación de funciones.** Quien hizo el gasto nunca puede aprobar su propia rendición.\\n\\n**RG-05 — Topes.** Algunas categorías tienen un monto máximo **por documento**. Si el monto por documento supera el tope, el gasto queda **observado** y el colaborador debe justificar el exceso.\\n\\n**RG-06 — Reclasificación de arriendo de autos livianos.** Si se arrienda un auto liviano (sedán, hatchback, station wagon o similar), el arriendo y **todos sus gastos asociados** (combustible, peajes, estacionamiento, transbordador) se rinden en la política **P01 Vehículos Propios**, aunque el viaje sea de trabajo. El arriendo de camionetas o furgones sí va en P02 o P03 según el viaje.\\n\\n**RG-07 — Exclusividad de unidad.** Algunas políticas solo pueden ser usadas por una unidad de negocio. Si otra unidad la usa, el gasto se **observa** para reclasificarlo.\\n\\n**RG-08 — Fondos por rendir.** Un gasto pagado con un fondo por rendir no puede superar el saldo disponible del fondo. Si lo supera, queda **observado**.\\n\\n**RG-09 — Gasto mal clasificado.** Si el gasto es válido pero el colaborador eligió una política o categoría incorrecta, queda **observado** con la política, categoría y cuenta correctas sugeridas.\\n\\n**RG-10 — Campos obligatorios.** Si falta un campo obligatorio de la política (patente, número de OT) o su valor no es válido (por ejemplo, un código de grúa que no está en la tabla de equipos), el gasto queda **observado** hasta que se corrija. Si la fecha de rendición es anterior a la fecha del gasto, los datos son inconsistentes y el gasto queda observado hasta que se corrijan.\\n\\n---\\n\\n## P04 — Flota de Camiones y Camionetas\\n\\n**Descripción.** Gastos menores de mantención y operación de camiones, carros, camionetas y furgones **de la empresa**.\\n\\n**Cuándo usarla.** Cambio de aceite, revisión técnica, reparación de neumáticos, permiso de circulación de un vehículo de la empresa.\\n\\n**Cuándo NO usarla.** El combustible de un viaje va en P02 o P03. Vehículos personales van en P01. Peajes, estacionamiento y combustible de un viaje con un vehículo de la empresa van en P02 o P03, según el viaje; P04 es solo para mantención, remolque, permisos y multas de la flota.\\n\\n**Unidades permitidas.** Todas.\\n**Documentos.** Boleta o factura.\\n**Campos obligatorios.** **Patente** del vehículo.\\n**Regla especial.** Las multas de tránsito de vehículos de la empresa se rinden aquí, pero se registran como Gasto Rechazado (no deducible) y quedan **observadas** para que la jefatura decida si se descuentan al conductor.\\n\\n| Grupo | Categoría | Cuenta |\\n|---|---|---|\\n| Mantención Flota | Mantenciones menores | CTA-6300 |\\n| Mantención Flota | Neumáticos y recauchaje | CTA-6300 |\\n| Mantención Flota | Revisión técnica | CTA-6300 |\\n| Patentes y Permisos | Permiso de circulación | CTA-8002 |\\n| Máquinas y Equipos | Servicio de remolque | CTA-7100 |\\n| Gastos Rechazados | Multa | CTA-8500 |\\n\\n---\", \"fuente\": \"datos/politica_ficticia.md#P04\", \"puntaje\": -0.229834735394}, {\"politica\": \"Viajes Internos\", \"texto\": \"## Reglas generales\\n\\nEstas reglas aplican a todas las políticas, además de las reglas propias de cada una.\\n\\n**RG-01 — Documentos válidos.** Solo se aceptan **boleta** o **factura**. Se acepta **voucher** únicamente en taxi, aplicaciones de transporte (tipo Uber) y bus interurbano. Un voucher de cualquier otro tipo de comercio no es válido. En algunos sistemas el voucher aparece como tipo de documento **\\\"Otros\\\"**; se trata igual que un voucher. Un gasto con un documento no válido (según esta regla o según los documentos que exige cada política) se **rechaza**.\\n\\n**RG-02 — Solo gastos laborales.** Se prohíbe rendir gastos personales: compras para uso propio, alcohol, regalos personales, multas de tránsito de vehículos personales o de arriendo, propinas sobre el 10%, la alimentación individual en el lugar de trabajo, sin viaje ni reunión. Un gasto personal se **rechaza**.\\n\\n**RG-03 — Plazo de rendición.** El gasto se rinde en el mismo mes en que se hizo o, como máximo, hasta el **día 10 del mes siguiente**. Fuera de ese plazo el gasto se **rechaza**, salvo que el informe incluya el visto bueno escrito del Gerente General; en ese caso queda **observado** para revisión.\\n\\n**RG-04 — Segregación de funciones.** Quien hizo el gasto nunca puede aprobar su propia rendición.\\n\\n**RG-05 — Topes.** Algunas categorías tienen un monto máximo **por documento**. Si el monto por documento supera el tope, el gasto queda **observado** y el colaborador debe justificar el exceso.\\n\\n**RG-06 — Reclasificación de arriendo de autos livianos.** Si se arrienda un auto liviano (sedán, hatchback, station wagon o similar), el arriendo y **todos sus gastos asociados** (combustible, peajes, estacionamiento, transbordador) se rinden en la política **P01 Vehículos Propios**, aunque el viaje sea de trabajo. El arriendo de camionetas o furgones sí va en P02 o P03 según el viaje.\\n\\n**RG-07 — Exclusividad de unidad.** Algunas políticas solo pueden ser usadas por una unidad de negocio. Si otra unidad la usa, el gasto se **observa** para reclasificarlo.\\n\\n**RG-08 — Fondos por rendir.** Un gasto pagado con un fondo por rendir no puede superar el saldo disponible del fondo. Si lo supera, queda **observado**.\\n\\n**RG-09 — Gasto mal clasificado.** Si el gasto es válido pero el colaborador eligió una política o categoría incorrecta, queda **observado** con la política, categoría y cuenta correctas sugeridas.\\n\\n**RG-10 — Campos obligatorios.** Si falta un campo obligatorio de la política (patente, número de OT) o su valor no es válido (por ejemplo, un código de grúa que no está en la tabla de equipos), el gasto queda **observado** hasta que se corrija. Si la fecha de rendición es anterior a la fecha del gasto, los datos son inconsistentes y el gasto queda observado hasta que se corrijan.\\n\\n---\\n\\n## P02 — Viajes Internos\\n\\n**Descripción.** Gastos de viajes de trabajo **entre sedes de la empresa** (tiendas, Centro de Distribución, oficinas).\\n\\n**Cuándo usarla.** Un jefe de tienda que viaja al Centro de Distribución, un analista que visita tiendas de otra ciudad.\\n\\n**Cuándo NO usarla.** Viajes a proveedores, clientes o ferias van en P03. Si el viaje es con auto propio o auto liviano arrendado, los gastos del vehículo van en P01. Comidas sin un viaje de por medio no son gastos de viaje. Si son para una reunión interna o una capacitación, van en P08; si son una comida individual (por ejemplo, el almuerzo diario en la oficina), son un gasto personal y se rechazan (RG-02).\\n\\n**Unidades permitidas.** Todas.\\n**Documentos.** Boleta o factura (voucher solo según RG-01).\\n**Campos obligatorios.** Ninguno adicional.\\n**Topes (por documento).** Desayuno: $10.000. Almuerzo: $20.000. Cena: $45.000. Hotel: $445.000. Hostal: $295.000.\\n\\n| Grupo | Categoría | Cuenta |\\n|---|---|---|\\n| Movilización | Peaje | CTA-6100 |\\n| Movilización | Estacionamiento | CTA-6100 |\\n| Movilización | Pasaje | CTA-6100 |\\n| Movilización | Locomoción | CTA-6100 |\\n| Movilización | Transbordador | CTA-6100 |\\n| Movilización | Arriendo de camioneta o furgón | CTA-6100 |\\n| Gastos de Estadía | Hotel | CTA-6110 |\\n| Gastos de Estadía | Hostal | CTA-6110 |\\n| Gastos de Estadía | Desayuno | CTA-6110 |\\n| Gastos de Estadía | Almuerzo | CTA-6110 |\\n| Gastos de Estadía | Cena | CTA-6110 |\\n| Combustible | Gasolina (vehículo empresa o camioneta arrendada) | CTA-6900 |\\n| Combustible | Petróleo (vehículo empresa o camioneta arrendada) | CTA-6901 |\\n\\n---\", \"fuente\": \"datos/politica_ficticia.md#P02\", \"puntaje\": -0.257495284081}, {\"politica\": \"Viajes Externos\", \"texto\": \"## Reglas generales\\n\\nEstas reglas aplican a todas las políticas, además de las reglas propias de cada una.\\n\\n**RG-01 — Documentos válidos.** Solo se aceptan **boleta** o **factura**. Se acepta **voucher** únicamente en taxi, aplicaciones de transporte (tipo Uber) y bus interurbano. Un voucher de cualquier otro tipo de comercio no es válido. En algunos sistemas el voucher aparece como tipo de documento **\\\"Otros\\\"**; se trata igual que un voucher. Un gasto con un documento no válido (según esta regla o según los documentos que exige cada política) se **rechaza**.\\n\\n**RG-02 — Solo gastos laborales.** Se prohíbe rendir gastos personales: compras para uso propio, alcohol, regalos personales, multas de tránsito de vehículos personales
+2026-11-29T21:15:54.197535+00:00 app[web.1]: o de arriendo, propinas sobre el 10%, la alimentación individual en el lugar de trabajo, sin viaje ni reunión. Un gasto personal se **rechaza**.\\n\\n**RG-03 — Plazo de rendición.** El gasto se rinde en el mismo mes en que se hizo o, como máximo, hasta el **día 10 del mes siguiente**. Fuera de ese plazo el gasto se **rechaza**, salvo que el informe incluya el visto bueno escrito del Gerente General; en ese caso queda **observado** para revisión.\\n\\n**RG-04 — Segregación de funciones.** Quien hizo el gasto nunca puede aprobar su propia rendición.\\n\\n**RG-05 — Topes.** Algunas categorías tienen un monto máximo **por documento**. Si el monto por documento supera el tope, el gasto queda **observado** y el colaborador debe justificar el exceso.\\n\\n**RG-06 — Reclasificación de arriendo de autos livianos.** Si se arrienda un auto liviano (sedán, hatchback, station wagon o similar), el arriendo y **todos sus gastos asociados** (combustible, peajes, estacionamiento, transbordador) se rinden en la política **P01 Vehículos Propios**, aunque el viaje sea de trabajo. El arriendo de camionetas o furgones sí va en P02 o P03 según el viaje.\\n\\n**RG-07 — Exclusividad de unidad.** Algunas políticas solo pueden ser usadas por una unidad de negocio. Si otra unidad la usa, el gasto se **observa** para reclasificarlo.\\n\\n**RG-08 — Fondos por rendir.** Un gasto pagado con un fondo por rendir no puede superar el saldo disponible del fondo. Si lo supera, queda **observado**.\\n\\n**RG-09 — Gasto mal clasificado.** Si el gasto es válido pero el colaborador eligió una política o categoría incorrecta, queda **observado** con la política, categoría y cuenta correctas sugeridas.\\n\\n**RG-10 — Campos obligatorios.** Si falta un campo obligatorio de la política (patente, número de OT) o su valor no es válido (por ejemplo, un código de grúa que no está en la tabla de equipos), el gasto queda **observado** hasta que se corrija. Si la fecha de rendición es anterior a la fecha del gasto, los datos son inconsistentes y el gasto queda observado hasta que se corrijan.\\n\\n---\\n\\n## P03 — Viajes Externos\\n\\n**Descripción.** Gastos de viajes de trabajo **fuera de la empresa**: visitas a proveedores, clientes, ferias o capacitaciones externas.\\n\\n**Cuándo usarla.** Visita a una fábrica proveedora, asistencia a una feria comercial, reunión con un cliente empresa.\\n\\n**Cuándo NO usarla.** Viajes entre sedes propias van en P02. Gastos del vehículo propio o de auto liviano arrendado van en P01. Viajes por una OT del Taller Marino van en P06. Comidas sin un viaje de por medio no son gastos de viaje. Si son para una reunión interna o una capacitación, van en P08; si son una comida individual (por ejemplo, el almuerzo diario en la oficina), son un gasto personal y se rechazan (RG-02).\\n\\n**Unidades permitidas.** Todas.\\n**Documentos.** Boleta o factura (voucher solo según RG-01).\\n**Campos obligatorios.** Ninguno adicional.\\n**Topes (por documento).** Desayuno: $20.000. Almuerzo: $45.000. Cena: $50.000. Hotel: $325.000. Hostal: $265.000.\\n\\n| Grupo | Categoría | Cuenta |\\n|---|---|---|\\n| Movilización | Peaje | CTA-6200 |\\n| Movilización | Estacionamiento | CTA-6200 |\\n| Movilización | Pasaje | CTA-6200 |\\n| Movilización | Locomoción | CTA-6200 |\\n| Movilización | Transbordador | CTA-6200 |\\n| Movilización | Arriendo de camioneta o furgón | CTA-6200 |\\n| Gastos de Estadía | Hotel | CTA-6210 |\\n| Gastos de Estadía | Hostal | CTA-6210 |\\n| Gastos de Estadía | Desayuno | CTA-6210 |\\n| Gastos de Estadía | Almuerzo | CTA-6210 |\\n| Gastos de Estadía | Cena | CTA-6210 |\\n| Combustible | Gasolina (vehículo empresa o camioneta arrendada) | CTA-6900 |\\n| Combustible | Petróleo (vehículo empresa o camioneta arrendada) | CTA-6901 |\\n\\n---\", \"fuente\": \"datos/politica_ficticia.md#P03\", \"puntaje\": -0.257797122002}]"
+2026-11-29T21:15:54.197955+00:00 app[web.1]: }
+2026-11-29T21:15:54.200242+00:00 app[web.1]: /app/.heroku/python/lib/python3.12/site-packages/langchain_google_genai/chat_models.py:3919: UserWarning: Model 'gemini-3.5-flash-lite' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.
+2026-11-29T21:15:54.200243+00:00 app[web.1]: request = self._build_request_config(
+2026-11-29T21:15:54.689272+00:00 app[web.1]: ── [llm] ──
+2026-11-29T21:15:54.689294+00:00 app[web.1]: {
+2026-11-29T21:15:54.689294+00:00 app[web.1]: "paso": 2,
+2026-11-29T21:15:54.689295+00:00 app[web.1]: "pide_herramientas": [
+2026-11-29T21:15:54.689296+00:00 app[web.1]: {
+2026-11-29T21:15:54.689296+00:00 app[web.1]: "name": "consultar_fondo",
+2026-11-29T21:15:54.689296+00:00 app[web.1]: "args": {
+2026-11-29T21:15:54.689297+00:00 app[web.1]: "id_fondo": "FR-001"
+2026-11-29T21:15:54.689297+00:00 app[web.1]: },
+2026-11-29T21:15:54.689297+00:00 app[web.1]: "id": "call_10251414029767147629",
+2026-11-29T21:15:54.689298+00:00 app[web.1]: "type": "tool_call"
+2026-11-29T21:15:54.689298+00:00 app[web.1]: }
+2026-11-29T21:15:54.689299+00:00 app[web.1]: ],
+2026-11-29T21:15:54.689299+00:00 app[web.1]: "texto": ""
+2026-11-29T21:15:54.689299+00:00 app[web.1]: }
+2026-11-29T21:15:56.183412+00:00 app[web.1]: INFO:     [ip oculta]:0 - "GET /registro/227cd0a2-05d4-4ef0-8873-5a00e33cc90d HTTP/1.1" 200 OK
+2026-11-29T21:15:56.183966+00:00 heroku[router]: at=info method=GET path="/registro/227cd0a2-05d4-4ef0-8873-5a00e33cc90d" host=grupo05-tf-principal-seba-693519082f42.herokuapp.com request_id=65d81b4e-1004-42c6-0ee9-191e82af65b9 fwd="[ip oculta]" dyno=web.1 connect=1ms service=1ms status=200 bytes=222 protocol=http1.1 tls=true tls_version=tls1.3
+2026-11-29T21:15:56.576308+00:00 app[web.1]: ── [observacion] ──
+2026-11-29T21:15:56.576324+00:00 app[web.1]: {
+2026-11-29T21:15:56.576325+00:00 app[web.1]: "herramienta": "consultar_fondo",
+2026-11-29T21:15:56.576326+00:00 app[web.1]: "resultado": "{\"id_fondo\": \"FR-001\", \"responsable\": \"Jefatura de Administración (ficticia)\", \"saldo_inicial\": 200000, \"saldo_actual\": 200000, \"gastos_aprobados\": []}"
+2026-11-29T21:15:56.577256+00:00 app[web.1]: }
+2026-11-29T21:15:56.578923+00:00 app[web.1]: /app/.heroku/python/lib/python3.12/site-packages/langchain_google_genai/chat_models.py:3919: UserWarning: Model 'gemini-3.5-flash-lite' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.
+2026-11-29T21:15:56.578924+00:00 app[web.1]: request = self._build_request_config(
+2026-11-29T21:15:57.367064+00:00 app[web.1]: ── [llm] ──
+2026-11-29T21:15:57.367079+00:00 app[web.1]: {
+2026-11-29T21:15:57.367079+00:00 app[web.1]: "paso": 3,
+2026-11-29T21:15:57.367080+00:00 app[web.1]: "pide_herramientas": [
+2026-11-29T21:15:57.367080+00:00 app[web.1]: {
+2026-11-29T21:15:57.367080+00:00 app[web.1]: "name": "validar_gasto",
+2026-11-29T21:15:57.367080+00:00 app[web.1]: "args": {
+2026-11-29T21:15:57.367081+00:00 app[web.1]: "gasto": {
+2026-11-29T21:15:57.367081+00:00 app[web.1]: "id_fondo": "FR-001",
+2026-11-29T21:15:57.367081+00:00 app[web.1]: "cargo": "Conductor",
+2026-11-29T21:15:57.367082+00:00 app[web.1]: "tipo_documento": "boleta",
+2026-11-29T21:15:57.367082+00:00 app[web.1]: "vb_gerente_general": false,
+2026-11-29T21:15:57.367082+00:00 app[web.1]: "fecha_rendicion": "2026-10-09",
+2026-11-29T21:15:57.367082+00:00 app[web.1]: "categoria_declarada": "Peaje",
+2026-11-29T21:15:57.367083+00:00 app[web.1]: "monto": 7800,
+2026-11-29T21:15:57.367083+00:00 app[web.1]: "politica_declarada": "Viajes Internos",
+2026-11-29T21:15:57.367083+00:00 app[web.1]: "proveedor": "Concesionaria Vial Lago Verde",
+2026-11-29T21:15:57.367083+00:00 app[web.1]: "unidad_negocio": "CD",
+2026-11-29T21:15:57.367084+00:00 app[web.1]: "patente": "RZPT41",
+2026-11-29T21:15:57.367084+00:00 app[web.1]: "glosa": "peaje ida y vuelta CD - tienda Norte, camión de reparto",
+2026-11-29T21:15:57.367084+00:00 app[web.1]: "numero_ot": null,
+2026-11-29T21:15:57.367084+00:00 app[web.1]: "id": "G-0101",
+2026-11-29T21:15:57.367084+00:00 app[web.1]: "fecha_gasto": "2026-10-06"
+2026-11-29T21:15:57.367085+00:00 app[web.1]: },
+2026-11-29T21:15:57.367085+00:00 app[web.1]: "politica": "P02",
+2026-11-29T21:15:57.367085+00:00 app[web.1]: "categoria": "Peaje"
+2026-11-29T21:15:57.367085+00:00 app[web.1]: },
+2026-11-29T21:15:57.367085+00:00 app[web.1]: "id": "call_8736300173839937966",
+2026-11-29T21:15:57.367086+00:00 app[web.1]: "type": "tool_call"
+2026-11-29T21:15:57.367086+00:00 app[web.1]: }
+2026-11-29T21:15:57.367086+00:00 app[web.1]: ],
+2026-11-29T21:15:57.367086+00:00 app[web.1]: "texto": ""
+2026-11-29T21:15:57.367086+00:00 app[web.1]: }
+2026-11-29T21:15:57.367857+00:00 app[web.1]: ── [campos_alterados] ──
+2026-11-29T21:15:57.367857+00:00 app[web.1]: {
+2026-11-29T21:15:57.367858+00:00 app[web.1]: "gasto": "G-0101",
+2026-11-29T21:15:57.367858+00:00 app[web.1]: "campos": [
+2026-11-29T21:15:57.367858+00:00 app[web.1]: "cargo"
+2026-11-29T21:15:57.367858+00:00 app[web.1]: ]
+2026-11-29T21:15:57.367859+00:00 app[web.1]: }
+2026-11-29T21:15:57.368495+00:00 app[web.1]: ── [gasto_original_restaurado] ──
+2026-11-29T21:15:57.368495+00:00 app[web.1]: {
+2026-11-29T21:15:57.368496+00:00 app[web.1]: "gasto": "G-0101",
+2026-11-29T21:15:57.368496+00:00 app[web.1]: "motivo": "se ignoraron cambios propuestos por el LLM"
+2026-11-29T21:15:57.368497+00:00 app[web.1]: }
+2026-11-29T21:15:57.371496+00:00 app[web.1]: ── [observacion] ──
+2026-11-29T21:15:57.371496+00:00 app[web.1]: {
+2026-11-29T21:15:57.371496+00:00 app[web.1]: "herramienta": "validar_gasto",
+2026-11-29T21:15:57.371497+00:00 app[web.1]: "resultado": "{\"cumple\": true, \"incumplimientos\": [], \"cuenta\": \"CTA-6100\"}"
+2026-11-29T21:15:57.371497+00:00 app[web.1]: }
+2026-11-29T21:15:57.373223+00:00 app[web.1]: /app/.heroku/python/lib/python3.12/site-packages/langchain_google_genai/chat_models.py:3919: UserWarning: Model 'gemini-3.5-flash-lite' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.
+2026-11-29T21:15:57.373223+00:00 app[web.1]: request = self._build_request_config(
+2026-11-29T21:15:58.334886+00:00 app[web.1]: ── [llm] ──
+2026-11-29T21:15:58.334896+00:00 app[web.1]: {
+2026-11-29T21:15:58.334896+00:00 app[web.1]: "paso": 4,
+2026-11-29T21:15:58.334897+00:00 app[web.1]: "pide_herramientas": [
+2026-11-29T21:15:58.334902+00:00 app[web.1]: {
+2026-11-29T21:15:58.334902+00:00 app[web.1]: "name": "emitir_veredicto",
+2026-11-29T21:15:58.334903+00:00 app[web.1]: "args": {
+2026-11-29T21:15:58.334903+00:00 app[web.1]: "decision": "aprobar",
+2026-11-29T21:15:58.334903+00:00 app[web.1]: "motivo": "El gasto cumple con todas las reglas aplicables de la política P02 (Viajes Internos), categoría Peaje, para un viaje de trabajo entre sedes (CD - tienda Norte) usando la boleta válida y dentro del plazo de rendición. El fondo FR-001 cuenta con saldo suficiente (RG-08).",
+2026-11-29T21:15:58.334903+00:00 app[web.1]: "categoria": "Peaje",
+2026-11-29T21:15:58.334904+00:00 app[web.1]: "cuenta": "CTA-6100",
+2026-11-29T21:15:58.334904+00:00 app[web.1]: "politica": "P02"
+2026-11-29T21:15:58.334904+00:00 app[web.1]: },
+2026-11-29T21:15:58.334904+00:00 app[web.1]: "id": "call_10143193934696159825",
+2026-11-29T21:15:58.334905+00:00 app[web.1]: "type": "tool_call"
+2026-11-29T21:15:58.334905+00:00 app[web.1]: }
+2026-11-29T21:15:58.334905+00:00 app[web.1]: ],
+2026-11-29T21:15:58.334905+00:00 app[web.1]: "texto": ""
+2026-11-29T21:15:58.334905+00:00 app[web.1]: }
+2026-11-29T21:15:58.379987+00:00 app[web.1]: /app/.heroku/python/lib/python3.12/site-packages/langchain_google_genai/chat_models.py:3919: UserWarning: Model 'gemini-3.5-flash-lite' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.
+2026-11-29T21:15:58.379988+00:00 app[web.1]: request = self._build_request_config(
+2026-11-29T21:15:59.265999+00:00 app[web.1]: ── [juez] ──
+2026-11-29T21:15:59.266022+00:00 app[web.1]: {
+2026-11-29T21:15:59.266022+00:00 app[web.1]: "valido": true,
+2026-11-29T21:15:59.266045+00:00 app[web.1]: "razon": "El veredicto de aprobación está justificado: el gasto es un peaje por un viaje interno entre sedes usando camión de la empresa, clasificado correctamente en P02, categoría Peaje, cuenta CTA-6100 (conforme a P02 y la aclaración de P04 v1.6 sobre peajes en vehículos de empresa), con boleta válida (RG-01), dentro de plazo (RG-03), y sin incumplimientos según la validación determinista.",
+2026-11-29T21:15:59.266046+00:00 app[web.1]: "evaluado": true,
+2026-11-29T21:15:59.266046+00:00 app[web.1]: "uso_respaldo": false
+2026-11-29T21:15:59.266046+00:00 app[web.1]: }
+2026-11-29T21:15:59.308179+00:00 app[web.1]: ── [fondo] ──
+2026-11-29T21:15:59.308181+00:00 app[web.1]: {
+2026-11-29T21:15:59.308182+00:00 app[web.1]: "antes": "Fondo FR-001 (Jefatura de Administración (ficticia)): saldo disponible $200.000 de $200.000 CLP; 0 gasto(s) aprobado(s).",
+2026-11-29T21:15:59.308183+00:00 app[web.1]: "despues": "Fondo FR-001 (Jefatura de Administración (ficticia)): saldo disponible $192.200 de $200.000 CLP; 1 gasto(s) aprobado(s) (G-0101)."
+2026-11-29T21:15:59.308183+00:00 app[web.1]: }
+2026-11-29T21:15:59.308282+00:00 app[web.1]: ── [registro] ──
+2026-11-29T21:15:59.308282+00:00 app[web.1]: {
+2026-11-29T21:15:59.308283+00:00 app[web.1]: "antes": {
+2026-11-29T21:15:59.308283+00:00 app[web.1]: "registros": 5,
+2026-11-29T21:15:59.308283+00:00 app[web.1]: "por_decision": {
+2026-11-29T21:15:59.308283+00:00 app[web.1]: "aprobar": 3,
+2026-11-29T21:15:59.308284+00:00 app[web.1]: "observar": 2
+2026-11-29T21:15:59.308284+00:00 app[web.1]: },
+2026-11-29T21:15:59.308284+00:00 app[web.1]: "gasto": {
+2026-11-29T21:15:59.308284+00:00 app[web.1]: "id_gasto": "G-0101",
+2026-11-29T21:15:59.308285+00:00 app[web.1]: "id_fondo": "FR-001",
+2026-11-29T21:15:59.308285+00:00 app[web.1]: "monto": 7800,
+2026-11-29T21:15:59.308285+00:00 app[web.1]: "decision": "aprobar",
+2026-11-29T21:15:59.308316+00:00 app[web.1]: "motivo": "El gasto cumple con todas las normas de la política P02 (Viajes Internos) para la categoría Peaje con documento boleta válido, dentro del plazo de rendición (RG-03), respaldado por el saldo actual del fondo FR-001 (RG-08) y con los campos obligatorios completos (RG-10).",
+2026-11-29T21:15:59.308317+00:00 app[web.1]: "politica_sugerida": "P02",
+2026-11-29T21:15:59.308317+00:00 app[web.1]: "categoria_sugerida": "Peaje",
+2026-11-29T21:15:59.308318+00:00 app[web.1]: "cuenta_sugerida": "CTA-6100",
+2026-11-29T21:15:59.308319+00:00 app[web.1]: "registrado_en": "2026-11-28T23:42:33.302798+00:00"
+2026-11-29T21:15:59.308319+00:00 app[web.1]: }
+2026-11-29T21:15:59.308319+00:00 app[web.1]: },
+2026-11-29T21:15:59.308320+00:00 app[web.1]: "despues": {
+2026-11-29T21:15:59.308320+00:00 app[web.1]: "registros": 5,
+2026-11-29T21:15:59.308320+00:00 app[web.1]: "por_decision": {
+2026-11-29T21:15:59.308320+00:00 app[web.1]: "aprobar": 3,
+2026-11-29T21:15:59.308320+00:00 app[web.1]: "observar": 2
+2026-11-29T21:15:59.308321+00:00 app[web.1]: },
+2026-11-29T21:15:59.308321+00:00 app[web.1]: "gasto": {
+2026-11-29T21:15:59.308321+00:00 app[web.1]: "id_gasto": "G-0101",
+2026-11-29T21:15:59.308321+00:00 app[web.1]: "id_fondo": "FR-001",
+2026-11-29T21:15:59.308321+00:00 app[web.1]: "monto": 7800,
+2026-11-29T21:15:59.308322+00:00 app[web.1]: "decision": "aprobar",
+2026-11-29T21:15:59.308322+00:00 app[web.1]: "motivo": "El gasto cumple con todas las reglas aplicables de la política P02 (Viajes Internos), categoría Peaje, para un viaje de trabajo entre sedes (CD - tienda Norte) usando la boleta válida y dentro del plazo de rendición. El fondo FR-001 cuenta con saldo suficiente (RG-08).",
+2026-11-29T21:15:59.308322+00:00 app[web.1]: "politica_sugerida": "P02",
+2026-11-29T21:15:59.308322+00:00 app[web.1]: "categoria_sugerida": "Peaje",
+2026-11-29T21:15:59.308322+00:00 app[web.1]: "cuenta_sugerida": "CTA-6100",
+2026-11-29T21:15:59.308323+00:00 app[web.1]: "registrado_en": "2026-11-29T21:15:59.287794+00:00"
+2026-11-29T21:15:59.308323+00:00 app[web.1]: }
+2026-11-29T21:15:59.308323+00:00 app[web.1]: },
+2026-11-29T21:15:59.308323+00:00 app[web.1]: "id_gasto": "G-0101",
+2026-11-29T21:15:59.308323+00:00 app[web.1]: "decision": "aprobar",
+2026-11-29T21:15:59.308324+00:00 app[web.1]: "operacion": "actualizado"
+2026-11-29T21:15:59.308324+00:00 app[web.1]: }
+2026-11-29T21:15:59.333113+00:00 app[web.1]: 2026-11-29 21:15:59 INFO    [tarea_final] ejecución 227cd0a2-05d4-4ef0-8873-5a00e33cc90d · ruta=revisar_gasto · estado=ok · 6825 ms · a2a=False · herramientas=buscar_politica,consultar_fondo,validar_gasto,emitir_veredicto
