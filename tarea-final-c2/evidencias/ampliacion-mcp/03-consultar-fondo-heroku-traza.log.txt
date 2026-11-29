@@ -1,6 +1,6 @@
 ﻿2026-11-29T21:15:52.507069+00:00 app[web.1]: 2026-11-29 21:15:52 INFO    [tarea_final] chat · 227cd0a2-05d4-4ef0-8873-5a00e33cc90d · aceptado en segundo plano (tope 90 s)
 2026-11-29T21:15:52.507671+00:00 app[web.1]: INFO:     [ip oculta]:0 - "POST /chat HTTP/1.1" 202 Accepted
-2026-11-29T21:15:52.508311+00:00 heroku[router]: at=info method=POST path="/chat" host=grupo05-tf-principal-seba-693519082f42.herokuapp.com request_id=ed99667f-7818-51eb-e880-4d455414ca0d fwd="[ip oculta]" dyno=web.1 connect=1ms service=3ms status=202 bytes=189 protocol=http1.1 tls=true tls_version=tls1.3
+2026-11-29T21:15:52.508311+00:00 heroku[router]: at=info method=POST path="/chat" host=[host oculto] request_id=ed99667f-7818-51eb-e880-4d455414ca0d fwd="[ip oculta]" dyno=web.1 connect=1ms service=3ms status=202 bytes=189 protocol=http1.1 tls=true tls_version=tls1.3
 2026-11-29T21:15:52.586636+00:00 app[web.1]: /app/.heroku/python/lib/python3.12/site-packages/langchain_google_genai/chat_models.py:3919: UserWarning: Model 'gemini-3.5-flash-lite' uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored.
 2026-11-29T21:15:52.586638+00:00 app[web.1]: request = self._build_request_config(
 2026-11-29T21:15:53.379225+00:00 app[web.1]: 2026-11-29 21:15:53 INFO    [tarea_final] router · revisar_gasto · «Revisa este gasto rendido.» · principal
@@ -46,7 +46,7 @@
 2026-11-29T21:15:54.689299+00:00 app[web.1]: "texto": ""
 2026-11-29T21:15:54.689299+00:00 app[web.1]: }
 2026-11-29T21:15:56.183412+00:00 app[web.1]: INFO:     [ip oculta]:0 - "GET /registro/227cd0a2-05d4-4ef0-8873-5a00e33cc90d HTTP/1.1" 200 OK
-2026-11-29T21:15:56.183966+00:00 heroku[router]: at=info method=GET path="/registro/227cd0a2-05d4-4ef0-8873-5a00e33cc90d" host=grupo05-tf-principal-seba-693519082f42.herokuapp.com request_id=65d81b4e-1004-42c6-0ee9-191e82af65b9 fwd="[ip oculta]" dyno=web.1 connect=1ms service=1ms status=200 bytes=222 protocol=http1.1 tls=true tls_version=tls1.3
+2026-11-29T21:15:56.183966+00:00 heroku[router]: at=info method=GET path="/registro/227cd0a2-05d4-4ef0-8873-5a00e33cc90d" host=[host oculto] request_id=65d81b4e-1004-42c6-0ee9-191e82af65b9 fwd="[ip oculta]" dyno=web.1 connect=1ms service=1ms status=200 bytes=222 protocol=http1.1 tls=true tls_version=tls1.3
 2026-11-29T21:15:56.576308+00:00 app[web.1]: ── [observacion] ──
 2026-11-29T21:15:56.576324+00:00 app[web.1]: {
 2026-11-29T21:15:56.576325+00:00 app[web.1]: "herramienta": "consultar_fondo",
