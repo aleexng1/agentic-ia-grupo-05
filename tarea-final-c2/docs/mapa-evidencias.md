@@ -1,6 +1,6 @@
-# Mapa de evidencias (estado al 2026-11-26, tras #115 y la traza del ReAct)
+# Mapa de evidencias (estado al 2026-11-29, con Heroku en v30 y la ampliación n8n)
 
-Revisión de Alex sobre los archivos que hay de verdad en `evidencias/` (`main` `20a9aa5`).
+Revisión de Alex sobre los archivos que hay de verdad en `evidencias/` (`main` después del #133).
 Puntos según [pauta.md](pauta.md). La pauta pide que **cada prueba muestre tres cosas**:
 
 - la **entrada**;
@@ -23,8 +23,8 @@ Estados:
 | Delegación A2A | 0,5 | `a2a/05-uso-del-resultado-en-el-veredicto.md` (por `/chat`, con `id_ejecucion`: cómo cambia el veredicto) · `a2a/boleta-01…04-*.md` (encargo, respuesta y logs de los dos lados) · `a2a/seguridad-token-a2a.md` (canal con `TOKEN_A2A`) | ✅ | ✅ | ✅ | ✅ | **lista** (local) | Misma solicitud con la boleta 01 → **aprobar** y con la 05 (solo el monto distinto) → **observar** por el piso por verificación de `nodo_cerrar`, en `/chat` y en el registro. Si alcanza, repetirla contra Heroku | Alex |
 | Seguridad (a) sin clave → 401 | parte del 0,5 | `seguridad/01-chat-sin-clave-401-local.txt` · `seguridad/01b-chat-sin-clave-401-heroku.txt` (#112, con extracto de `heroku logs`) | ✅ | ✅ | ✅ | — (un 401 no crea ejecución) | **lista** (local y Heroku) | — | Matías |
 | Seguridad (b) acción no autorizada bloqueada sin ejecutarse | parte del 0,5 | `seguridad/02-bloqueo-accion-no-autorizada.md` (#109; modelo guionado, bloqueo real de `exigir_accion_permitida`, Postgres real) | ✅ | ✅ | ✅ | ✅ | **lista** (local) | Cumple los 5 controles: `bloqueado` en `/chat` y en `ejecuciones`, 0 llamadas a `registrar_veredicto`, registro igual antes y después | Matías |
-| Resiliencia | 0,5 | `a2a/fallo-forzado-boleta-02-*.md` (`FORZAR_FALLO_A2A=1`) · `a2a/fallo-verificador-apagado-boleta-02-*.md` (`sin_conexion`) · `evidencias/fallo-controlado/` **vacía** | ✅ | ⚠️ | ✅ | ❌ | **parcial** | La pauta pide `estado_final = "fallback"` **en el registro**. Falta la falla provocada por `/chat` con `GET /registro/{id}`, y la caída del modelo principal (respaldo). Ver también el problema de los 30 s en `medicion-tiempos.md` | Sebastián (Alex aporta las capturas A2A) |
-| Despliegue con registro | 0,5 | `evidencias/despliegue/` **vacía** | ❌ | ❌ | ❌ | ❌ | **pendiente** | URL pública, `/health`, `/chat` y `GET /registro/{id}`, más el extracto de `heroku logs`. **Riesgo:** hoy `revisar_gasto` tarda 31–52 s y Heroku corta a los 30 s | Sebastián |
+| Resiliencia | 0,5 | `a2a/fallo-forzado-boleta-02-*.md` (`FORZAR_FALLO_A2A=1`) · `a2a/fallo-verificador-apagado-boleta-02-*.md` (`sin_conexion`) · `ampliacion-n8n/05-falla-n8n.md` (n8n caído, con `detail` y `id_ejecucion`) · `evidencias/fallo-controlado/` **vacía** | ✅ | ⚠️ | ✅ | ⚠️ | **parcial** | Falta la caída del modelo principal (respaldo) con `GET /registro/{id}` y el extracto de `heroku logs`. Candidata: la corrida `b0c5ce93-…` de Heroku (2026-11-29, boleta 05) terminó en `fallback`; su log diría qué modelo respondió. Desde afuera no hay un fallo que el revisor pueda provocar: FR-999 da «observar» por RG-10, no un `detail` | Sebastián (Alex aporta las capturas A2A y n8n) |
+| Despliegue con registro | 0,5 | `evidencias/despliegue/` **vacía** · complemento: `docs/diagnostico-heroku-2026-11-29.md` (las tres rutas por `/chat` en Heroku, con ids) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | **parcial** | Las dos apps están desplegadas (release v30, `cfc7110`) y los comandos del README §2 se probaron contra Heroku el 2026-11-29. Falta la evidencia propia: URL, `/health`, `/chat` con `GET /registro/{id}` y el extracto de `heroku logs`. El #133 (`reposicion_fondo`) todavía no está desplegado | Sebastián |
 
 ## Ampliaciones declaradas (+3,0 como tope)
 
@@ -34,7 +34,7 @@ Estados:
 | Evaluación con golden set | 0,5 | `ampliacion-evaluacion/informe-20261126T193234.md` / `.json` (corrida final) | ✅ | ✅ | ✅ | ✅ (por turno) | **lista** | **57/57 casos (100 %)**, router 59/59, 0 fallos, con todo unido, Redis y verificador; armada en 3 corridas con `gemini-3.5-flash-lite` (respaldo `gemini-3.5-flash`). `MAX_PASOS_REACT=6` no cortó ningún caso | Alex |
 | Memoria persistente | 0,5 | `evidencias/ampliacion-memoria/` **vacía** | ❌ | ❌ | ❌ | ❌ | **pendiente** | El mismo `thread_id` recuerda la conversación después de reiniciar (checkpointer en Postgres; el código ya está en `main`) | Sebastián |
 | MCP | 0,5 | **`ampliacion-mcp/03-consultar-fondo-heroku-traza.md`** (+ `.log.txt`): en Heroku, por `/chat`, con `id_ejecucion` `227cd0a2-…`, la observación de `consultar_fondo(FR-001)` y el fondo antes y después (#129) · `ampliacion-mcp/02-consultar-fondo-heroku.md` (Heroku, `31d95d09-…`) · `ampliacion-mcp/01-servidor-y-herramientas.txt` (servidor y lista de herramientas) · `react/01-veredicto-gs01.txt` y `dos-recorridos/03-revisar-gasto.md` (local) | ✅ | ✅ | ✅ | ✅ | **lista** | Nada. La evidencia principal es la de Heroku con traza. El saldo «antes» parte de $200.000 porque el fondo es por hilo (contratos §9) | Matías |
-| GraphRAG | 1,0 | `ampliacion-graphrag/README.md` · `ampliacion-rag/capturar_consultas.py` (caso GraphRAG) | ❌ | ❌ | ❌ | ❌ | **pendiente** | Neo4j responde (24 nodos, con `NEO4J_DATABASE`, #111). Falta aprobar el catálogo (respuesta de Alex) y capturar la consulta de tope por cargo por `/chat` | Eduardo |
+| GraphRAG | 1,0 | `ampliacion-graphrag/README.md` · `ampliacion-rag/capturar_consultas.py` (caso GraphRAG) | ❌ | ❌ | ❌ | ❌ | **pendiente** | El #119 (fondos en GraphRAG) está revisado y bloqueado solo por la ventana: unir, migrar Neo4j y desplegar seguidos (`docs/despliegue.md` §4). Después, capturar la pregunta de FR-020 y un `tope_para` por `/chat` | Eduardo |
 | **De respaldo:** n8n A2A | 1,0 | **`ampliacion-n8n/`**: `01-encargo-a2a.md` (encargo A2A con `id_ejecucion` `0047100e-…`) · `02-ejecucion-n8n.md` (ejecución n8n `3630`, `success`, nodos y salida, por la API) · `03-respuesta-chat-y-registro.md` (solicitud `REP-FR001-20261129-3630` usada en `/chat`, `total_calza`, fila con `reposicion_fondo` y `hubo_a2a = true`) · `04-seguridad-webhook.md` (403 sin token y con token incorrecto, 0 ejecuciones) · `05-falla-n8n.md` (n8n caído: `detail` sin total) · flujo exportado en `n8n/c2tf-tesoreria-a2a.json` | ✅ | ✅ | ✅ | ✅ | **lista** (en local contra el n8n del grupo) | Caso distinto de la verificación de boletas: reposición de fondo (contratos §12). En Heroku falta cargar `N8N_WEBHOOK_URL` y `TOKEN_A2A_N8N` | Alex |
 
 ## Suma de puntos
@@ -45,8 +45,8 @@ externo que todavía no existe o de algo que no se empezó.
 
 | Grupo | Criterios | Puntos |
 |---|---|---|
-| **Demostrado** | Router + ReAct (1,0) + seguridad (a) y (b) (0,5) + A2A (0,5) + MCP (0,5) + evaluación (0,5) | **≈ 3,0** (2,0 de base + 1,0 de ampliación) |
-| **Depende de algo pendiente** (trabajo conocido, en manos del grupo) | Resiliencia (0,5) · despliegue (0,5: la app responde en Heroku) · RAG (0,5: Redis responde) · GraphRAG (1,0: Neo4j responde, falta el catálogo) | **≈ 2,5** |
+| **Demostrado** | Router + ReAct (1,0) + seguridad (a) y (b) (0,5) + A2A (0,5) + MCP (0,5) + evaluación (0,5) + n8n de respaldo (1,0, en local) | **≈ 4,0** (2,0 de base + 2,0 de ampliación) |
+| **Depende de algo pendiente** (trabajo conocido, en manos del grupo) | Resiliencia (0,5) · despliegue (0,5: la app responde en Heroku) · RAG (0,5: Redis responde) · GraphRAG (1,0: Neo4j responde, falta la ventana del #119) | **≈ 2,5** |
 | **En riesgo** (no está empezado) | Memoria (0,5) | **≈ 0,5** |
 
 Lectura:

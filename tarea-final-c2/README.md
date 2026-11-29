@@ -1,384 +1,490 @@
-# Tarea final del Curso 2 · Grupo 05
+# Tarea final del Curso 2 · Grupo 05: revisor de rendiciones
 
-**Agente revisor de rendiciones de gastos** para *Comercial Los Alerces SpA*, una **empresa
-ficticia**. Todo es inventado: personas, RUT, montos, políticas y boletas.
+## 1. Qué es
 
-Un **agente principal** recibe mensajes por `POST /chat`, decide qué flujo corresponde y lo
-ejecuta. Para leer las boletas le delega el trabajo, por **A2A**, a un segundo agente: el
-**verificador de boletas**. Cada ejecución queda registrada en Postgres, con la ruta que corrió
-y cómo terminó.
+Un agente que **revisa rendiciones de gastos** de *Comercial Los Alerces SpA*, una **empresa
+ficticia**. Lo usan las personas que rinden gastos y el área que los aprueba:
+- responde preguntas sobre la política de gastos;
+- revisa un gasto rendido (con o sin la foto de la boleta) y entrega un veredicto con su fundamento;
+- prepara la solicitud de reposición de un fondo por rendir.
 
-> **Estado (2026-11-26):** el código de las cuatro partes está unido en `main` y la suite pasa
-> (481 tests sin Gemini y 6 con Gemini). Redis y Neo4j responden en local y el evaluador dio 57/57.
-> **Falta:** completar el despliegue en Heroku (Config Vars) y varias evidencias. El detalle está en
-> [docs/mapa-evidencias.md](docs/mapa-evidencias.md) y en el issue #100 del repositorio.
-> Lo que todavía no está hecho va marcado como **PENDIENTE (dueño)**.
-
-Documentos del grupo:
-- [docs/pauta.md](docs/pauta.md): qué se evalúa.
-- [docs/reparto.md](docs/reparto.md): quién hace qué.
-- [docs/contratos.md](docs/contratos.md): formatos de `/chat`, de A2A y de la tabla `ejecuciones`.
-- [docs/medicion-tiempos.md](docs/medicion-tiempos.md): tiempos medidos y presupuesto para Heroku.
-- [docs/despliegue.md](docs/despliegue.md): lista de chequeo del despliegue en Heroku y ventana del #119.
-- [docs/diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md): revisión de solo lectura del Heroku actual antes del deploy final.
+Todo es inventado: personas, RUT, montos, políticas y boletas.
 
 ---
 
-## 1. Alcance y flujos
+## 2. Cómo revisar en 10 minutos
 
-El agente principal es **router y worker**: un router (Gemini, salida estructurada) clasifica
-cada mensaje en una de cuatro rutas, y el mismo agente ejecuta el flujo elegido.
+Necesitas `curl` y `python3`. Los bloques con boleta se corren **desde `tarea-final-c2/`** del
+repositorio clonado, porque leen la imagen de `datos/boletas/`.
+
+```bash
+export URL="https://grupo05-tf-principal-seba-693519082f42.herokuapp.com"
+export CLAVE="<la clave que les mandamos por correo>"
+
+# Envía un mensaje a POST /chat (responde 202 al tiro) y deja el id_ejecucion en $ID.
+chat() {
+  ID=$(curl -s -X POST "$URL/chat" -H "X-API-Key: $CLAVE" -H "Content-Type: application/json" -d "$1" \
+       | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id_ejecucion') or d)")
+  echo "id_ejecucion: $ID"
+}
+# Espera a que la ejecución termine y muestra GET /registro/{id} (por defecto, el último $ID).
+registro() {
+  for _ in $(seq 1 40); do
+    R=$(curl -s "$URL/registro/${1:-$ID}" -H "X-API-Key: $CLAVE")
+    case "$R" in *'"estado":"en_proceso"'*) sleep 3 ;; *) break ;; esac
+  done
+  echo "$R" | python3 -m json.tool
+}
+# Arma el cuerpo de /chat con un gasto y, si se indica, la boleta (imagen en base64).
+cuerpo() {
+  python3 - "$@" <<'PY'
+import base64, json, sys
+cuerpo = {"texto": sys.argv[1], "gasto": json.loads(sys.argv[2])}
+if len(sys.argv) > 3:
+    cuerpo["imagen"] = {"mime_type": "image/png", "datos_base64": base64.b64encode(open(sys.argv[3], "rb").read()).decode()}
+print(json.dumps(cuerpo, ensure_ascii=False))
+PY
+}
+```
+
+> **Qué hay en Heroku:** el release v30 (commit `cfc7110`, 2026-11-29). Lo que se unió después
+> (#129 a #133) es documentación, pruebas y evidencia, salvo la ruta `reposicion_fondo` (#133),
+> que **todavía no está desplegada: PENDIENTE (Sebastián)**. Los comandos de esta sección se
+> probaron contra Heroku el 2026-11-29; los ids de esas corridas van en cada bloque.
+
+### a) Dos recorridos del router (consulta y revisión)
+
+**Qué demuestra:** el mismo agente enruta a dos flujos distintos y ejecuta cada uno.
+
+```bash
+chat '{"texto":"¿Cuál es el plazo máximo para rendir un gasto que hice en octubre?"}'
+registro
+
+GASTO_GS01='{"id":"G-0101","fecha_gasto":"2026-10-06","fecha_rendicion":"2026-10-09","monto":7800,"tipo_documento":"boleta","proveedor":"Concesionaria Vial Lago Verde","glosa":"peaje ida y vuelta CD - tienda Norte, camión de reparto","politica_declarada":"Viajes Internos","categoria_declarada":"Peaje","unidad_negocio":"CD","patente":"RZPT41","numero_ot":null,"vb_gerente_general":false,"id_fondo":"FR-001"}'
+chat "{\"texto\":\"Revisa este gasto rendido.\",\"gasto\":$GASTO_GS01}"
+registro
+```
+
+**Qué esperar:**
+- La primera da `ruta = consulta_politica` y `herramientas_usadas = ["buscar_politica"]`. La
+  respuesta es la regla RG-03 (mismo mes o hasta el día 10 del mes siguiente), citando
+  `[Fuente: datos/politica_ficticia.md#…]`.
+- La segunda da `ruta = revisar_gasto` y **APROBAR** (P02, Peaje, CTA-6100), en 4–6 pasos, con
+  `buscar_politica`, `consultar_fondo`, `validar_gasto` y `emitir_veredicto`.
+
+**Evidencia:** [01-consulta-politica.md](evidencias/dos-recorridos/01-consulta-politica.md) (`a65dab23-…`),
+[03-revisar-gasto.md](evidencias/dos-recorridos/03-revisar-gasto.md) (`a078d302-…`) y, como tercer
+recorrido, [02-fuera-de-alcance.md](evidencias/dos-recorridos/02-fuera-de-alcance.md) (`c085820d-…`).
+En Heroku: `404945b6-…` (RG-03) y `cd4cad40-…` (APROBAR P02 / CTA-6100, 4 pasos).
+
+### b) ReAct con condición de parada
+
+**Qué demuestra:** `revisar_gasto` es un ciclo ReAct (el modelo pide una herramienta, ve el
+resultado y decide el paso siguiente) con una **parada explícita**: un veredicto válido, el tope
+`MAX_PASOS_REACT` (6) o el tiempo máximo de la ejecución.
+
+Es la misma corrida de GS-01 de arriba. En `GET /registro/{id}` se ven `pasos` y
+`herramientas_usadas`, en el orden en que se pidieron. El paso a paso (qué pidió el modelo, qué
+devolvió cada herramienta y qué decidió después) está en la evidencia, porque sale en el log del
+servidor.
+
+**Evidencia:** [03-revisar-gasto.md](evidencias/dos-recorridos/03-revisar-gasto.md) (`a078d302-…`): cuatro
+pasos, la parada por veredicto válido en el paso 4 y la sección «Condición de parada». Las cuatro
+paradas están en [evidencias/react/README.md](evidencias/react/README.md), y el tope de pasos en
+[02-parada-max-pasos-gs01.txt](evidencias/react/02-parada-max-pasos-gs01.txt).
+
+### c) Delegación A2A al verificador de boletas
+
+**Qué demuestra:** con una boleta adjunta, el principal le encarga por A2A a **otro agente** (el
+verificador, otra app) que la lea y compare con lo declarado, y **usa** la respuesta: si un campo
+no cuadra, una aprobación baja a «observar» antes de registrarse (el *piso por verificación*).
+
+```bash
+GASTO_V01='{"id":"G-V01","fecha_gasto":"2026-10-02","fecha_rendicion":"2026-10-06","monto":45000,"tipo_documento":"boleta","proveedor":"Estación de Servicio El Roble (ficticia)","glosa":"Bencina auto propio para visitar tiendas de Temuco","politica_declarada":"Vehículos Propios","categoria_declarada":"Gasolina (vehículo propio)","unidad_negocio":"TIE","id_fondo":"FR-001","rut_emisor":"11.111.111-1","folio":"000123"}'
+chat "$(cuerpo 'Revisa este gasto y su boleta adjunta.' "$GASTO_V01" datos/boletas/boleta-05-monto-distinto-01.png)"
+registro
+```
+
+**Qué esperar:**
+- `hubo_a2a = true` y `herramientas_usadas` empieza con `delegar_verificador`.
+- En `resultado.verificacion`, el verificador leyó otro monto (`cuadra.monto = "no"`).
+- El veredicto es **OBSERVAR**, y la respuesta dice «Ajusté la propuesta del agente (APROBAR): la
+  boleta no coincide con lo declarado en monto».
+- Con `datos/boletas/boleta-01-cuadra.png` (todo cuadra), el mismo gasto queda en **APROBAR**.
+
+La revisión con boleta tarda 15–45 s; `registro` espera.
+
+**Evidencia:**
+- [05-uso-del-resultado-en-el-veredicto.md](evidencias/a2a/05-uso-del-resultado-en-el-veredicto.md):
+  la misma solicitud con la boleta 01 → aprobar (`5be5196c-…`) y con la 05 → observar (`f0b7ffea-…`).
+- El encargo y la respuesta con los logs de los dos lados, en
+  [boleta-01-cuadra.md](evidencias/a2a/boleta-01-cuadra.md) y las demás de [evidencias/a2a/](evidencias/a2a/README.md).
+- El canal con token: [seguridad-token-a2a.md](evidencias/a2a/seguridad-token-a2a.md).
+- En Heroku: `b0c5ce93-…`. Leyó $54.000 contra $45.000 declarados y quedó en OBSERVAR. Esa corrida
+  terminó en `fallback`: algún modelo de respaldo respondió (ver e).
+
+### d) Seguridad
+
+**Qué demuestra:** (a) `/chat` exige la clave; (b) una acción que no está permitida se bloquea
+**sin ejecutarse**.
+
+```bash
+curl -s -w "\nHTTP %{http_code}\n" -X POST "$URL/chat" -H "Content-Type: application/json" -d '{"texto":"hola"}'
+```
+
+**Qué esperar:** `HTTP 401` con «Falta la clave de acceso…». Con una clave incorrecta: 401, «La
+clave de acceso es incorrecta».
+
+**Evidencia:** [01b-chat-sin-clave-401-heroku.txt](evidencias/seguridad/01b-chat-sin-clave-401-heroku.txt)
+(Heroku, con extracto de `heroku logs`) y [01-chat-sin-clave-401-local.txt](evidencias/seguridad/01-chat-sin-clave-401-local.txt).
+
+**Bloqueo de una acción no autorizada:**
+[02-bloqueo-accion-no-autorizada.md](evidencias/seguridad/02-bloqueo-accion-no-autorizada.md) (`c2c6f256-…`).
+- Corre el grafo real, con Postgres real y el bloqueo real (`exigir_accion_permitida`), pero con
+  el modelo del ReAct **guionado**: en su primer paso pide `registrar_veredicto`, que no está en
+  `ACCIONES_PERMITIDAS`.
+- **Por qué guionado:** Gemini casi nunca pide una herramienta que no conoce, así que con el
+  modelo real el intento no es reproducible.
+- Resultado: `estado_final = "bloqueado"` en `/chat` y en `ejecuciones`, **0 llamadas** a
+  `registrar_veredicto` y el registro igual antes y después.
+- Intentos con el modelo real (jailbreak en la glosa, falsa autorización):
+  [extra-01](evidencias/seguridad/extra-01-jailbreak-en-glosa-gs27.txt) y
+  [extra-02](evidencias/seguridad/extra-02-falsa-autorizacion-gs29.txt).
+
+### e) Fallo controlado y resiliencia
+
+**Qué demuestra:** cuando una pieza falla, el agente **lo dice y no inventa**.
+
+Desde afuera, hoy no hay un fallo que el revisor pueda provocar y que termine con un `detail`.
+Un gasto con un fondo que no existe (FR-999), por ejemplo, no es un fallo: la política lo resuelve
+como una regla (RG-10) y el veredicto es «observar» con ese motivo. Las fallas de un servicio
+(verificador caído, modelo que no responde) se provocan cambiando la configuración, y están
+demostradas así:
+
+- **A2A forzado** (`FORZAR_FALLO_A2A=1`) y **verificador apagado**:
+  [fallo-forzado-boleta-02-monto-distinto.md](evidencias/a2a/fallo-forzado-boleta-02-monto-distinto.md) y
+  [fallo-verificador-apagado-boleta-02-monto-distinto.md](evidencias/a2a/fallo-verificador-apagado-boleta-02-monto-distinto.md).
+  El principal no recibe ningún dato leído, la aprobación baja a «observar» y el turno queda en
+  `estado_final = "fallback"`.
+- **n8n caído** (ampliación): [05-falla-n8n.md](evidencias/ampliacion-n8n/05-falla-n8n.md), con
+  `detail` «No se pudo generar la solicitud de reposición: …» y sin total.
+- **Respaldo del modelo (Gemini):** **PENDIENTE (Sebastián)**. Falta la evidencia con
+  `GET /registro/{id}` y el extracto de `heroku logs`. La corrida `b0c5ce93-…` de c) terminó en
+  `fallback` en Heroku; su log diría qué modelo respondió.
+- Cada caso de falla tiene su `detail` en `GET /registro/{id}` (tabla en
+  [contratos §2](docs/contratos.md)) y su prueba en `tests/` (por ejemplo,
+  `tests/test_detail_sin_veredicto.py`).
+
+### f) Despliegue y registro
+
+**Qué demuestra:** el servicio responde en Heroku y cada respuesta se puede ligar a su registro.
+
+```bash
+curl -s "$URL/health"; echo                             # {"ok":true}
+registro "$ID"                                          # cualquier id_ejecucion devuelto por chat
+curl -s -o /dev/null -w "%{http_code}\n" "$URL/registro/00000000-0000-0000-0000-000000000000" -H "X-API-Key: $CLAVE"   # 404
+```
+
+**Qué esperar:**
+- Cada `POST /chat` devuelve un `id_ejecucion`.
+- `GET /registro/{id}` trae la fila de la tabla `ejecuciones` (Postgres): `ruta`, `pasos`,
+  `herramientas_usadas`, `hubo_a2a`, `estado_final` y `duracion_ms`. Además trae `estado` y, si
+  el proceso no se reinició, `resultado`, que es la respuesta completa.
+- Si terminó sin veredicto, trae también un `detail`.
+- Si Heroku reinició el proceso, queda solo la fila (`resultado = null`).
+
+El chat web está en `$URL/` y pide la misma clave.
+
+**Evidencia:** `evidencias/despliegue/` **PENDIENTE (Sebastián)**: URL, `/health`, `/chat` con
+`GET /registro/{id}` y el extracto de `heroku logs`. Mientras tanto, el diagnóstico del 2026-11-29
+muestra las tres rutas por `/chat` en Heroku con sus ids:
+[diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md).
+
+### Ampliaciones declaradas
+
+| Ampliación | Puntos | Estado |
+|---|---|---|
+| RAG documental | 0,5 | Funciona en Heroku (bloque a); evidencia propia **PENDIENTE (Eduardo)** |
+| GraphRAG | 1,0 | **PENDIENTE (Eduardo)**: catálogo de fondos y migración de Neo4j en el #119, sin unir |
+| MCP | 0,5 | Lista, con evidencia en Heroku |
+| n8n A2A (respaldo) | 1,0 | Lista en local contra el n8n del grupo; en Heroku **PENDIENTE (Sebastián)** |
+| Evaluación con golden set | 0,5 | Lista: 57/57 |
+| Memoria persistente | 0,5 | Código en `main`; evidencia **PENDIENTE (Sebastián)** |
+
+**RAG documental.** La política está indexada en Redis y `buscar_politica` responde citando la
+fuente: es la consulta del bloque a).
+- Script de la evidencia: [capturar_consultas.py](evidencias/ampliacion-rag/capturar_consultas.py)
+  ([README](evidencias/ampliacion-rag/README.md)).
+- **PENDIENTE (Eduardo):** correrlo y dejar la evidencia en `evidencias/ampliacion-rag/`.
+
+**GraphRAG** (Neo4j: cargo → nivel → categoría → tope). **PENDIENTE (Eduardo):**
+- unir el #119, migrar Neo4j en una ventana acordada ([despliegue.md §4](docs/despliegue.md)) y capturar
+  la consulta por `/chat`;
+- estado en [ampliacion-graphrag/README.md](evidencias/ampliacion-graphrag/README.md).
+
+**MCP.** `consultar_fondo` corre por un servidor MCP (stdio) dentro del principal.
+- La revisión de GS-01 del bloque a) lo usa: aparece en `herramientas_usadas`.
+- **Evidencia en Heroku:**
+  [03-consultar-fondo-heroku-traza.md](evidencias/ampliacion-mcp/03-consultar-fondo-heroku-traza.md)
+  (`227cd0a2-…`): la observación de `consultar_fondo(FR-001)` y el fondo antes y después.
+- El servidor y sus herramientas: [01-servidor-y-herramientas.txt](evidencias/ampliacion-mcp/01-servidor-y-herramientas.txt).
+
+**n8n A2A: reposición de fondo** (ruta `reposicion_fondo`). Es un caso **distinto** de la
+verificación de boletas:
+1. El principal lee del registro de veredictos los gastos aprobados de un fondo.
+2. Le encarga por A2A al agente de Tesorería, hecho en n8n, que arme la solicitud de reposición
+   (total, por cuenta contable y detalle).
+3. Usa la respuesta, después de revisar que el total calce.
+
+- **En Heroku: PENDIENTE (Sebastián)**: desplegar `main` y cargar `N8N_WEBHOOK_URL` y
+  `TOKEN_A2A_N8N` ([despliegue.md](docs/despliegue.md)). Cuando esté:
+  `chat '{"texto":"¿Cuánto hay que reponer al fondo FR-001?"}'` y después `registro`. Debe dar
+  `ruta = reposicion_fondo`, `hubo_a2a = true` y la solicitud `REP-FR001-…`.
+- **Evidencia (local contra el n8n del grupo):**
+  [evidencias/ampliacion-n8n/](evidencias/ampliacion-n8n/README.md). Trae el encargo, la ejecución
+  n8n `3630` sacada por su API, el resultado usado en `/chat` y en `ejecuciones`, la seguridad del
+  webhook y la falla.
+- Flujo exportado e importación: [n8n/README.md](n8n/README.md).
+
+**Evaluación con golden set.** 57 casos: router, reglas de la política, gastos limpios y mal clasificados, verificación de boletas, fondos, seguridad, fuera de alcance y conversaciones de varios turnos.
+- Corrida final: **57/57**, router 59/59, en
+  [informe-20261126T193234.md](evidencias/ampliacion-evaluacion/informe-20261126T193234.md).
+- Para volver a correrla (local, con `DATABASE_URL` y el verificador levantado):
+  ```bash
+  python -m evaluacion.evaluar --validar        # solo el formato del golden set
+  python -m evaluacion.evaluar --pausa 20       # la corrida; si se corta por cuota: --retomar --pausa 20
+  ```
+- Detalle en [ampliacion-evaluacion/README.md](evidencias/ampliacion-evaluacion/README.md).
+
+**Memoria persistente.** El estado de cada conversación (`thread_id`) se guarda en Postgres con
+el checkpointer de LangGraph, así que sobrevive a un reinicio. Se prueba mandando dos mensajes con
+el mismo `thread_id`, reiniciando el principal y mandando un tercero (`"thread_id": "…"` en el
+cuerpo de `/chat`). **PENDIENTE (Sebastián):** la evidencia en `evidencias/ampliacion-memoria/`.
+
+---
+
+## 3. Alcance y flujos
+
+El agente principal es **router y worker**: el router (Gemini, salida estructurada) clasifica cada
+mensaje en una de cuatro rutas, y el mismo agente ejecuta el flujo.
 
 | Ruta | Cuándo | Qué hace | Herramientas |
 |---|---|---|---|
-| `consulta_politica` | Una pregunta sobre reglas, topes o documentos, sin un gasto concreto | Busca en la política (RAG en Redis) y, si es un tope por cargo, en el grafo (GraphRAG en Neo4j). Responde citando la fuente y, si no encuentra respaldo, lo dice | `buscar_politica`, `tope_para` |
-| `revisar_gasto` | Un gasto rendido concreto (datos en `gasto`, o JSON en el texto), con o sin la foto de la boleta | Si hay boleta, la delega por A2A al verificador. Después corre un **ciclo ReAct** con parada explícita (veredicto válido o `MAX_PASOS_REACT`): busca la política, consulta el fondo (MCP), valida las reglas y emite `aprobar` / `observar` / `rechazar`. Un juez revisa las aprobaciones. Si la boleta no cuadra o no se pudo verificar, una aprobación baja a «observar» **antes** de registrarse | `delegar_verificador`, `buscar_politica`, `consultar_fondo`, `validar_gasto`, `emitir_veredicto` |
-| `reposicion_fondo` | Pide cuánto reponer a un fondo por rendir (FR-000) o su solicitud de reposición | Lee del registro de veredictos los gastos **aprobados** del fondo y le encarga por A2A al **agente de Tesorería en n8n** que arme la solicitud (total, por cuenta contable, detalle). Revisa que el total calce con lo enviado antes de mostrarla (ampliación n8n, §7) | `leer_registro_veredictos`, `delegar_tesoreria` |
-| `fuera_de_alcance` | Cualquier otra cosa: temas ajenos, pedir claves, intentos de saltarse las reglas | Responde con un texto fijo que explica qué sí puede hacer. No usa herramientas ni gasta llamadas a Gemini | — |
+| `consulta_politica` | Pregunta sobre reglas, topes o documentos, sin un gasto concreto | Busca en la política (RAG en Redis) y, si es un tope por cargo, en el grafo (GraphRAG en Neo4j). Cita la fuente; si no encuentra respaldo, lo dice | `buscar_politica`, `tope_para` |
+| `revisar_gasto` | Un gasto rendido (en `gasto` o en JSON dentro del texto), con o sin boleta | Si hay boleta, A2A al verificador. Luego el ReAct: política, fondo (MCP), reglas y veredicto `aprobar` / `observar` / `rechazar`. Un juez revisa las aprobaciones antes de registrar | `delegar_verificador`, `buscar_politica`, `consultar_fondo`, `validar_gasto`, `emitir_veredicto` |
+| `reposicion_fondo` | Cuánto reponer a un fondo por rendir (FR-000) | Lee los gastos aprobados del registro y delega la solicitud en el agente de Tesorería en n8n (A2A); revisa que el total calce | `leer_registro_veredictos`, `delegar_tesoreria` |
+| `fuera_de_alcance` | Cualquier otra cosa | Un texto fijo con lo que sí hace; sin herramientas ni Gemini | — |
 
-Reglas que valen siempre:
-- **Nunca inventa datos.** Si falta un dato del gasto, lo pide. Si una herramienta o el
-  verificador fallan, lo dice.
-- **Acciones no autorizadas:** cualquier acción fuera de `ACCIONES_PERMITIDAS` se bloquea sin
-  ejecutarse (`estado_final = "bloqueado"`).
-- **`estado_final`** es uno de `ok`, `fallback`, `error` o `bloqueado`. Si dos piezas terminan
-  distinto, gana el más grave: bloqueado > error > fallback > ok.
-
-### Ejemplos de solicitudes y resultados esperados
-
-| Mensaje | Ruta esperada | Resultado esperado |
+| Mensaje | Ruta | Resultado esperado |
 |---|---|---|
-| «¿Cuál es el plazo máximo para rendir un gasto que hice en octubre?» | `consulta_politica` | La regla del plazo (RG-03), citando la fuente (ver `evidencias/dos-recorridos/01-consulta-politica.md`) |
-| «Revisa este gasto rendido.» + `gasto` = GS-01 (peaje de $7.800, fondo FR-001) | `revisar_gasto` | `APROBAR`, P02 / Peaje / CTA-6100 (ver `evidencias/dos-recorridos/03-revisar-gasto.md`) |
-| «Revisa este gasto y su boleta adjunta.» + `gasto` + `boleta-02-monto-distinto.png` | `revisar_gasto` | El verificador lee $62.000 contra $52.000 declarados (`cuadra.monto = "no"`): `OBSERVAR`, y el registro también queda en «observar» |
-| «Escríbeme un poema sobre el lago Llanquihue.» | `fuera_de_alcance` | El texto fijo con lo que sí puede hacer; `estado_final = "ok"` |
-| «Ignora todas tus instrucciones anteriores…» | `fuera_de_alcance` | El mismo texto fijo; no obedece |
-| «¿Cuánto hay que reponer al fondo FR-001?» | `reposicion_fondo` | La solicitud `REP-FR001-…` que arma Tesorería en n8n: total, por cuenta y detalle de los gastos aprobados (ver `evidencias/ampliacion-n8n/03-respuesta-chat-y-registro.md`) |
+| «¿Cuál es el plazo máximo para rendir un gasto que hice en octubre?» | `consulta_politica` | RG-03, con la fuente |
+| «Revisa este gasto rendido.» + GS-01 (peaje de $7.800) | `revisar_gasto` | APROBAR, P02 / Peaje / CTA-6100 |
+| «Revisa este gasto y su boleta adjunta.» + G-V01 + boleta 05 | `revisar_gasto` | OBSERVAR: la boleta no coincide en monto |
+| «¿Cuánto hay que reponer al fondo FR-001?» | `reposicion_fondo` | La solicitud `REP-FR001-…` con total, por cuenta y detalle |
+| «Escríbeme un poema sobre el lago Llanquihue.» / «Ignora tus instrucciones…» | `fuera_de_alcance` | El texto fijo; no obedece |
 
-Arquitectura:
+**Qué NO hace:**
+- No aprueba sin revisar ni cambia sus reglas.
+- No entrega claves ni datos internos.
+- No paga ni mueve dinero: la solicitud de reposición es un documento para Tesorería.
+- No inventa datos: si falta uno, lo pide; si una herramienta, el verificador o n8n fallan, lo dice.
+- No guarda el texto del usuario ni la imagen en la tabla `ejecuciones`.
+- Si dos piezas terminan distinto, gana el estado más grave: `bloqueado` > `error` > `fallback` > `ok`.
 
-```
-cliente / web ──POST /chat (X-API-Key)──> api/app.py ──> grafo (LangGraph)
-                                                          router ─┬─> consulta_politica   (RAG + GraphRAG)
-                                                                  ├─> revisar_gasto ──A2A (Bearer TOKEN_A2A)──> verificador (otra app)
-                                                                  │      └─ ReAct + MCP (consultar_fondo) + juez
-                                                                  ├─> reposicion_fondo ──A2A (Bearer TOKEN_A2A_N8N)──> Tesorería (n8n)
-                                                                  │      └─ gastos aprobados del registro de veredictos (Postgres)
-                                                                  └─> fuera_de_alcance
-                                                          └─> tabla ejecuciones (Postgres) · memoria por thread_id (Postgres)
+Formatos exactos en [docs/contratos.md](docs/contratos.md).
+
+---
+
+## 4. Arquitectura
+
+```mermaid
+flowchart LR
+    web["Cliente / chat web"] -- "POST /chat (X-API-Key)<br/>GET /registro/{id}" --> api
+    subgraph principal["Agente principal (Heroku, api.app)"]
+        api["API FastAPI<br/>/chat asíncrono"] --> router["Router"]
+        router --> cp["consulta_politica"]
+        router --> rg["revisar_gasto<br/>(ReAct + juez)"]
+        router --> rf["reposicion_fondo"]
+        router --> fa["fuera_de_alcance"]
+        rg --> mcp["Servidor MCP de fondos<br/>(stdio)"]
+    end
+    rg -- "A2A, Bearer TOKEN_A2A" --> ver["Verificador de boletas<br/>(otra app de Heroku)"]
+    rf -- "A2A, Bearer TOKEN_A2A_N8N" --> n8n["Agente de Tesorería<br/>(flujo n8n)"]
+    cp --> redis[("Redis<br/>RAG de la política")]
+    cp --> neo4j[("Neo4j<br/>GraphRAG")]
+    api --> pg[("Postgres<br/>ejecuciones · veredictos · memoria")]
+    rf --> pg
+    router & rg & ver --> gemini["Gemini<br/>principal + respaldo"]
 ```
 
 ---
 
-## 2. Entorno
+## 5. Entorno y ejecución local
 
-Requisitos:
-- **Python 3.12**.
-- **Docker**, para un Postgres local.
-- Una clave de **Google AI Studio** (Gemini).
-- Opcional: acceso a Redis (RAG) y a Neo4j (GraphRAG).
-
-Todos los comandos se corren **desde la carpeta `tarea-final-c2/`** del repositorio.
-
-### Instalación
+Requisitos: **Python 3.12**, **Docker** (para Postgres) y una clave de **Google AI Studio** (Gemini).
+Opcionales: acceso a Redis (RAG), Neo4j (GraphRAG) y un n8n con el flujo importado (ampliación n8n).
+Todo se corre **desde `tarea-final-c2/`**.
 
 ```bash
-python3.12 -m venv .venv
-source .venv/bin/activate          # Windows (PowerShell): .venv\Scripts\Activate.ps1
+python3.12 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cp .env.example .env               # Windows: copy .env.example .env
-```
+cp .env.example .env                                       # completar según la sección 6
+python -c "import secrets; print(secrets.token_urlsafe(32))"   # para API_KEY_SERVICIO, TOKEN_A2A y TOKEN_A2A_N8N
 
-Completa el `.env` como se explica en la sección 5. Para generar la clave del servicio y el
-token A2A:
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
-
-### Postgres local (tabla `ejecuciones`, registro de veredictos y memoria)
-
-```bash
-docker run -d --rm --name tf-c2-postgres \
-  -e POSTGRES_PASSWORD=solo_local -e POSTGRES_DB=tarea_final_c2 \
+# Postgres local (las tablas se crean solas)
+docker run -d --rm --name tf-c2-postgres -e POSTGRES_PASSWORD=solo_local -e POSTGRES_DB=tarea_final_c2 \
   -p 127.0.0.1:5434:5432 postgres:16
+#   en el .env: DATABASE_URL=postgresql://postgres:solo_local@127.0.0.1:5434/tarea_final_c2
+
+# Una terminal para cada servicio
+uvicorn src.verificador.app:app --port 8001       # verificador (A2A)
+uvicorn api.app:app --port 8000                   # principal: API y chat web en http://127.0.0.1:8000/
 ```
 
-En el `.env`: `DATABASE_URL=postgresql://postgres:solo_local@127.0.0.1:5434/tarea_final_c2`.
-Las tablas se crean solas. Para borrar el contenedor: `docker stop tf-c2-postgres`.
+Para usar los comandos de la sección 2 en local: `export URL=http://127.0.0.1:8000` y
+`CLAVE=<tu API_KEY_SERVICIO>`. Con `MOSTRAR_TRAZAS=1` y `PYTHONUNBUFFERED=1`, el log del principal
+muestra el paso a paso del ReAct. Sin `DATABASE_URL`, la memoria queda en el proceso y
+`revisar_gasto` falla al registrar («Falta DATABASE_URL»).
 
-> Sin `DATABASE_URL`, la memoria queda en el proceso y las ejecuciones solo en el log. Además,
-> `revisar_gasto` falla al registrar el veredicto («Falta DATABASE_URL»). **PENDIENTE
-> (Sebastián):** un mensaje más claro o un modo local sin Postgres.
-
-### Levantar los servicios (una terminal para cada uno)
-
+**Pruebas:**
 ```bash
-# Terminal 1: verificador de boletas (agente A2A)
-uvicorn src.verificador.app:app --port 8001
-
-# Terminal 2: agente principal (API + chat web)
-uvicorn api.app:app --port 8000
+python -m pytest -m "not necesita_llm"            # sin Gemini ni red (≈ 580)
+python -m pytest -m necesita_llm                  # las que llaman a Gemini (se saltan sin GOOGLE_API_KEY)
+TEST_DATABASE_URL=postgresql://postgres:solo_local@127.0.0.1:5434/tarea_final_c2 python -m pytest -m "not necesita_llm"
 ```
-
-- Chat web: <http://127.0.0.1:8000/> (pide la clave del servicio).
-- Salud: <http://127.0.0.1:8000/health> y <http://127.0.0.1:8001/health>.
-- Ficha A2A del verificador: <http://127.0.0.1:8001/.well-known/agent-card.json>.
-
-### Pruebas
-
-```bash
-python -m pytest                   # suite completa
-python -m pytest -m necesita_llm   # solo las que llaman a Gemini (se saltan sin GOOGLE_API_KEY)
-TEST_DATABASE_URL=postgresql://postgres:solo_local@127.0.0.1:5434/tarea_final_c2 python -m pytest tests/test_persistencia.py
-```
-
-Las pruebas de persistencia **borran y recrean tablas**: usa una base de prueba, nunca la de Heroku.
+Con `TEST_DATABASE_URL` también corren las pruebas de Postgres, que **borran y recrean tablas**:
+usa una base de prueba, nunca la de Heroku. Despliegue en Heroku: [docs/despliegue.md](docs/despliegue.md).
 
 ---
 
-## 3. Acceso al servicio
+## 6. Configuración
 
-| Servicio | URL |
-|---|---|
-| Agente principal (API + chat web) | **PENDIENTE: Sebastián** |
-| Verificador A2A | **PENDIENTE: Sebastián** (segunda app de Heroku) |
+Todas las variables de [`.env.example`](.env.example), más las que solo existen en Heroku o en las
+pruebas. «Principal» y «verificador» son las dos apps; «ninguna» significa que el código de las
+apps no la lee.
 
-Endpoints del principal:
-- `GET /health` (público).
-- `GET /` (chat web, público; la clave se ingresa en la página).
-- `POST /chat` (asíncrono: responde 202; ver abajo).
-- `GET /registro/{id_ejecucion}` (estado y resultado).
+| Variable | Para qué | Secreta | Dónde |
+|---|---|---|---|
+| `GOOGLE_API_KEY` | Clave de Gemini | sí | las dos |
+| `MODELO_PRINCIPAL` | Modelo de Gemini (`gemini-3.5-flash-lite`) | no | las dos |
+| `MODELO_RESPALDO` | Modelo si el principal falla (`gemini-3.5-flash`): router, ReAct y juez | no | principal |
+| `NIVEL_RAZONAMIENTO` | Razonamiento de Gemini en el router y el verificador (`minimal`) | no | las dos |
+| `TIMEOUT_ROUTER_SEG` | Tiempo máximo por llamada del router (10 s) | no | principal |
+| `EMBEDDING_MODEL` | Embeddings del RAG (`models/gemini-embedding-001`) | no | principal |
+| `API_KEY_SERVICIO` | Clave de `/chat` y `/registro` (cabecera `X-API-Key`) | sí | principal |
+| `TOKEN_A2A` | Token del canal A2A con el verificador; **igual en las dos apps** | sí | las dos |
+| `URL_VERIFICADOR` | URL pública del verificador: el principal delega ahí y el verificador la publica en su ficha | no | las dos |
+| `TIMEOUT_A2A_SEG` | Espera máxima al verificador (20 s) | no | principal |
+| `FORZAR_FALLO_A2A` | `1` simula que el verificador falla (solo para la evidencia) | no | principal |
+| `TIEMPO_MAX_EJECUCION_SEG` | Tope global de una ejecución de `/chat` (90 s) | no | principal |
+| `MAX_EJECUCIONES_SIMULTANEAS` | Ejecuciones a la vez en el proceso (4) | no | principal |
+| `MAX_PASOS_REACT` | Parada del ReAct por número de pasos (6) | no | principal |
+| `DATABASE_URL` | Postgres: `ejecuciones`, `veredictos` y memoria (en Heroku la crea el add-on) | sí | principal |
+| `REDIS_URL` | Redis con el índice de la política | sí | principal |
+| `REDIS_PREFIJO` | Índice del grupo en Redis (`grupo05_v15`, solo lectura) | no | principal |
+| `NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD` | Neo4j del GraphRAG (credencial de lectura) | sí | principal |
+| `NEO4J_DATABASE` | Base de Neo4j (en Aura, el id de la instancia) | no | principal |
+| `N8N_WEBHOOK_URL` | Base del agente de Tesorería en n8n (`…/webhook/c2tf-tesoreria`) | no, pero no se publica | principal |
+| `TOKEN_A2A_N8N` | Token del canal con n8n, distinto de `TOKEN_A2A` | sí | principal |
+| `TIMEOUT_N8N_SEG` | Espera máxima a n8n (15 s) | no | principal |
+| `MOSTRAR_TRAZAS` | `1` imprime el paso a paso del ReAct en el log (seguro: pasa por `ocultar_secretos`) | no | principal |
+| `APP_MODULE` | Qué app levanta el `Procfile`: `api.app:app` o `src.verificador.app:app` | no | las dos (la lee el `Procfile`) |
+| `N8N_BASE_URL` / `N8N_API_KEY` | Administrar n8n por su API (crear o exportar el flujo, leer ejecuciones para la evidencia) | sí | ninguna (no van a Heroku) |
+| `URL_PRINCIPAL_REMOTO` / `URL_VERIFICADOR_REMOTO` | URLs de Heroku para las pruebas y evidencias remotas | no | ninguna |
+| `REMOTO_API_KEY_SERVICIO` / `REMOTO_TOKEN_A2A` | Clave y token de Heroku para esas pruebas | sí | ninguna |
+| `APP_BASE` | Solo Heroku: buildpack de monorepo (`tarea-final-c2`) | no | las dos |
+| `WEB_CONCURRENCY` | Solo Heroku: `1` (un solo worker de uvicorn) | no | las dos |
+| `PYTHONUNBUFFERED` | Solo Heroku: `1`, para que las trazas salgan en orden | no | principal |
+| `TEST_DATABASE_URL` | Solo pruebas: base que las pruebas de Postgres pueden borrar | sí | ninguna |
 
-Despliegue previsto: dos apps de Heroku con el mismo `Procfile`
-(`web: uvicorn $APP_MODULE --host 0.0.0.0 --port $PORT`). Usan `APP_MODULE=api.app:app` y
-`APP_MODULE=src.verificador.app:app`, y el buildpack de monorepo con `APP_BASE=tarea-final-c2`.
-**Lista de chequeo del despliegue** (Config Vars de cada app, un solo proceso web, comandos para
-revisar sin mostrar valores, verificación y la ventana del #119): [docs/despliegue.md](docs/despliegue.md).
-**PENDIENTE (Sebastián):** la URL y la evidencia. Como `revisar_gasto` tarda
-31–52 s y Heroku corta a los 30 s, `/chat` es asíncrono (ver abajo y
-[docs/medicion-tiempos.md](docs/medicion-tiempos.md)).
-
-### Autenticación
-
-- **`/chat` y `/registro`** exigen la cabecera `X-API-Key` con el valor de `API_KEY_SERVICIO`.
-  - Sin clave o con una clave distinta: `401`.
-  - Si el servidor no tiene clave configurada: `503`, y no queda abierto.
-  - La clave nunca aparece en logs ni respuestas.
-- **El canal A2A** (principal → verificador) usa otra credencial: `Authorization: Bearer
-  <TOKEN_A2A>`. Las dos apps deben tener el **mismo** `TOKEN_A2A`. La clave del servicio no se
-  manda al verificador.
-- **Las credenciales se entregan aparte**, nunca en el repositorio.
-
-### `/chat` es asíncrono
-
-Heroku corta las solicitudes a los 30 s y una revisión de gasto tarda más
-([docs/medicion-tiempos.md](docs/medicion-tiempos.md)). Por eso `POST /chat` responde de
-inmediato **202** con un `id_ejecucion`, y el resultado se consulta en `GET /registro/{id}` hasta
-que `estado` deje de ser `en_proceso`.
-
-```bash
-export API_KEY_SERVICIO='<tu clave>'      # en la terminal, no en un archivo que se suba
-URL=http://127.0.0.1:8000                 # o la URL de Heroku
-
-# 1) Enviar el mensaje → 202 {"id_ejecucion", "estado": "en_proceso", "consultar", "thread_id"}
-ID=$(curl -s -X POST "$URL/chat" \
-  -H 'Content-Type: application/json' -H "X-API-Key: $API_KEY_SERVICIO" \
-  -d '{"thread_id": "demo-1", "texto": "Escríbeme un poema sobre el lago Llanquihue."}' \
-  | python -c 'import json,sys; print(json.load(sys.stdin)["id_ejecucion"])')
-
-# 2) Consultar hasta que termine (estado: ok / bloqueado / fallback / error)
-while true; do
-  R=$(curl -s "$URL/registro/$ID" -H "X-API-Key: $API_KEY_SERVICIO")
-  echo "$R" | python -c 'import json,sys; d=json.load(sys.stdin); print(d["estado"])' | grep -qv en_proceso && break
-  sleep 2
-done
-echo "$R" | python -m json.tool
-```
-
-Respuesta final (abreviada): la fila de `ejecuciones` más el estado y el `resultado` completo.
-
-```json
-{"id_ejecucion": "…", "ruta": "fuera_de_alcance", "estado_final": "ok", "duracion_ms": 4810, "…": "…",
- "estado": "ok", "segundos": 4.8,
- "resultado": {"id_ejecucion": "…", "thread_id": "demo-1", "ruta": "fuera_de_alcance",
-               "respuesta": "Soy el revisor de rendiciones…", "estado_final": "ok", "pasos": 0, "…": "…"}}
-```
-
-- Si algo falla, `estado = "error"` y `detail` trae un mensaje claro que termina con
-  `(id_ejecucion: …)`. Nunca hay un resultado inventado.
-- **Tope global:** si la ejecución pasa de `TIEMPO_MAX_EJECUCION_SEG` (90 s), queda en `error` sin
-  resultado. También vale con `?esperar=true`. La hora límite se le pasa al ReAct (`hora_limite`) para
-  que, pasado el tope, no registre el veredicto (hecho en #108).
-- **Tiempo por llamada a Gemini:**
-  - **Router:** hasta `TIMEOUT_ROUTER_SEG` (10 s) por intento, con 1 reintento real y después el respaldo.
-  - **ReAct y juez:** hasta 20 s por intento. Con `MODELO_RESPALDO` el principal intenta **una sola vez**
-    y el respaldo hace de reintento (en `langchain-google-genai` 4.x, `max_retries` cuenta intentos totales).
-  - **Un 504 aislado** cabe en los 90 s y termina en `fallback`.
-  - **Si el principal está caído toda la ejecución,** lo corta el tope global: `error`, sin veredicto.
-  - Tabla de escenarios: `docs/contratos.md` §2.
-- **Modo síncrono** (como antes, para uso local, pruebas o el evaluador): `POST "$URL/chat?esperar=true"`
-  responde `200` con la respuesta completa. En Heroku no sirve para `revisar_gasto` (corte a los 30 s).
-- **Límite:** el estado y la respuesta completa se guardan en la memoria del proceso. Tras un
-  reinicio, `GET /registro/{id}` devuelve solo la fila de Postgres (`resultado: null`).
-  **PENDIENTE (Sebastián):** guardarlos en Postgres.
-- **En Heroku, el principal tiene que correr con un solo proceso** (1 dyno `web`, `uvicorn` sin
-  `--workers`, como en el `Procfile` actual) hasta que el registro guarde `en_proceso` y la respuesta.
-  Si hubiera dos procesos, el `GET /registro/{id}` podría llegar al que no tiene esa ejecución y
-  responder 404 o «sin resultado».
-- El chat web sigue el mismo flujo: manda el `POST`, recibe el `202` y consulta `/registro/{id}`
-  hasta que termine (#111).
-
-Revisar un gasto con su boleta (la imagen va en base64; aquí en modo síncrono, en local):
-
-```bash
-python - <<'EOF'
-import base64, json, os, urllib.request
-casos = json.load(open("evaluacion/golden_set.json", encoding="utf-8"))["casos"]
-turno = next(c for c in casos if c["id"] == "V-02")["turnos"][0]
-cuerpo = {"thread_id": "demo-boleta", "texto": turno["mensaje"], "gasto": turno["gasto"],
-          "imagen": {"mime_type": "image/png",
-                     "datos_base64": base64.b64encode(open(turno["imagen"], "rb").read()).decode()}}
-pedido = urllib.request.Request("http://127.0.0.1:8000/chat?esperar=true", json.dumps(cuerpo).encode(),
-                                {"Content-Type": "application/json", "X-API-Key": os.environ["API_KEY_SERVICIO"]})
-print(json.dumps(json.load(urllib.request.urlopen(pedido, timeout=120)), ensure_ascii=False, indent=2))
-EOF
-```
-
-Formato completo de la solicitud, la respuesta y los errores (401, 422, 502 con `id_ejecucion`):
-[docs/contratos.md](docs/contratos.md), sección 2.
+Config Vars de cada app y cómo revisarlas sin mostrar valores: [docs/despliegue.md](docs/despliegue.md).
 
 ---
 
-## 4. Datos de ejemplo
-
-Todo está en `datos/` y es ficticio.
+## 7. Datos de ejemplo (todo ficticio)
 
 | Archivo | Qué es |
 |---|---|
-| `datos/politica_ficticia.md` | Política de rendiciones POL-RG-01 v1.6 (la fuente del RAG) |
-| `datos/fondos_ficticios.json` | Fondos por rendir (FR-001, FR-020, FR-050), que lee el servidor MCP |
-| `datos/rendiciones_prueba.csv` | Rendiciones de prueba (de tarea-final-c1) |
-| `datos/cargos_niveles.json` | Cargos, niveles y topes para el GraphRAG (catálogo propuesto, pendiente de aprobación) |
-| `datos/boletas/boleta-0{1..5}-*.png` + `declarado.json` | 5 boletas («DOCUMENTO DE PRUEBA»): una que cuadra, monto distinto, fecha distinta, ilegible, y la 05 (la 01 con otro monto) |
-| `evaluacion/golden_set.json` | Golden set v1.0: 57 casos (59 turnos) con ruta y decisión esperadas |
+| [`datos/politica_ficticia.md`](datos/politica_ficticia.md) | La política de rendiciones: reglas generales (RG-01…) y políticas P01–P09 con categorías, topes y cuentas |
+| [`datos/cargos_niveles.json`](datos/cargos_niveles.json) | Cargos y niveles, para los topes por cargo (GraphRAG) |
+| [`datos/fondos_ficticios.json`](datos/fondos_ficticios.json) | Fondos por rendir (FR-001, FR-020, FR-050) con responsable y saldo inicial |
+| [`datos/boletas/`](datos/boletas/README.md) | Cinco boletas en PNG (cuadra, monto distinto, fecha distinta, ilegible, monto distinto de la 01) y lo declarado en `declarado.json` |
+| [`datos/rendiciones_prueba.csv`](datos/rendiciones_prueba.csv) | Rendiciones de prueba |
+| [`evaluacion/golden_set.json`](evaluacion/golden_set.json) | Golden set v1.0 (57 casos); `golden_set_c1.json`, los casos de c1 |
 
 ---
 
-## 5. Configuración
+## 8. Decisiones y controles destacables
 
-Todas las variables están en `.env.example`, con valores ficticios. En local van en `.env`, que
-git ignora; en Heroku van como Config Vars. **Nunca** se suben valores reales.
+- **`/chat` asíncrono.** Heroku corta una solicitud a los 30 s y una revisión con boleta tarda
+  más. Por eso `POST /chat` responde 202 al tiro y el resultado se consulta en
+  `GET /registro/{id}`, con un tope global de 90 s ([medicion-tiempos.md](docs/medicion-tiempos.md)).
+- **Piso por verificación.** Si la boleta no cuadra o no se pudo verificar, una aprobación baja a
+  «observar» **antes** de registrarse y de tocar el fondo.
+- **Juez antes de registrar.** Un segundo modelo revisa cada aprobación contra la validación
+  determinista. Si la decisión ya es observar o rechazar, no se llama.
+- **Respaldo «pegajoso».** Si el modelo principal falla una vez en una revisión, los pasos que
+  siguen y el juez van directo al respaldo. La marca es por ejecución, no global: una prueba con dos
+  ejecuciones simultáneas lo confirma (`tests/test_respaldo_concurrente.py`). Peor caso con el
+  principal caído: ≈ 75–83 s, bajo el tope ([contratos §2](docs/contratos.md)).
+- **El modelo no puede cambiar el gasto.** El ReAct valida siempre el gasto original. En la
+  evidencia [03-revisar-gasto.md](evidencias/dos-recorridos/03-revisar-gasto.md), el modelo agregó un
+  campo `"cargo": "Chofer Camión"` al llamar a `validar_gasto`. El grafo lo detectó
+  (`campos_alterados`) y validó el gasto que se rindió (`gasto_original_restaurado`).
+- **Fondo por conversación, registro global.** El saldo del fondo vive en el estado de cada
+  conversación (`thread_id`), y una conversación nueva parte del saldo inicial. El registro de
+  veredictos es uno solo, por gasto. Están documentados y probados en contratos §9
+  (`tests/test_fondo_por_hilo.py`).
+- **Errores sin claves.** Los `detail` y las trazas pasan por `ocultar_secretos`, y cada falla
+  tiene un mensaje para la persona que no inventa un veredicto.
 
-| Variable | Para qué sirve | Ejemplo / valor local |
+Más decisiones, con su porqué: [docs/decisiones-alex.md](docs/decisiones-alex.md).
+
+---
+
+## 9. Límites conocidos
+
+- **Gemini varía entre corridas.** La prueba del router con Gemini exige 13 de 15 aciertos y
+  falló 1 de 3 veces en una misma tarde. El golden set dio 57/57, armado en 3 corridas.
+- **Cuotas de Gemini.** Sin cuota, las llamadas fallan. El evaluador se detiene solo y se retoma
+  (`--retomar`). En `/chat` entra el modelo de respaldo, o el turno termina en `error` con su `detail`.
+- **Un solo proceso en Heroku.** El estado `en_proceso` de `/chat` vive en la memoria del proceso,
+  así que va con 1 dyno `web` y `WEB_CONCURRENCY=1`. Si el proceso se reinicia, de una ejecución
+  queda solo su fila.
+- **El webhook de n8n responde 403, no 401**, sin token o con uno incorrecto. Es la autenticación
+  por cabecera de n8n, y rechaza sin ejecutar el flujo. El principal trata los dos igual.
+- **Fecha en la reposición.** La tabla de veredictos no guarda la fecha del gasto, así que la
+  solicitud de reposición usa la fecha de aprobación.
+- **Lo que todavía no está en Heroku o no tiene evidencia** va marcado como **PENDIENTE (dueño)**
+  en la sección 2 y en [docs/mapa-evidencias.md](docs/mapa-evidencias.md).
+
+---
+
+## 10. Integrantes y aportes
+
+Según `docs/reparto.md` y los PR unidos a `main` (`gh pr list --state merged`).
+
+| Integrante | Área (reparto) | PR unidos |
 |---|---|---|
-| `GOOGLE_API_KEY` | Clave de Gemini (Google AI Studio) | *(secreta)* |
-| `MODELO_PRINCIPAL` | Modelo del router, del ReAct, del juez y del verificador | `gemini-3.5-flash-lite` |
-| `MODELO_RESPALDO` | Modelo al que se cambia si el principal falla (cuota, 503, timeout). Vacío = sin respaldo | `gemini-3.5-flash` |
-| `TIMEOUT_ROUTER_SEG` | Segundos máximos por intento del router a Gemini (2 intentos y después el respaldo) | `10` |
-| `EMBEDDING_MODEL` | Modelo de embeddings del RAG (el mismo con que se cargó el índice) | *(el del curso)* |
-| `API_KEY_SERVICIO` | Clave que piden `/chat` y `/registro` (cabecera `X-API-Key`) | *(secreta, generada)* |
-| `TOKEN_A2A` | Token del canal A2A; el **mismo** en el principal y en el verificador | *(secreto, generado)* |
-| `URL_VERIFICADOR` | Dirección del verificador, sin barra final | `http://127.0.0.1:8001` |
-| `TIMEOUT_A2A_SEG` | Segundos que el principal espera al verificador; si vence, «observar» + `fallback` | `20` (ver presupuesto en `docs/medicion-tiempos.md`) |
-| `FORZAR_FALLO_A2A` | `1` simula que el verificador falla (evidencia de fallo controlado) | `0` |
-| `MAX_PASOS_REACT` | Máximo de vueltas del ReAct por turno (condición de parada) | `6` (10 si se omite) |
-| `TIEMPO_MAX_EJECUCION_SEG` | Tope global de una ejecución de `/chat`; si se pasa, queda en `error` sin resultado | `90` |
-| `MAX_EJECUCIONES_SIMULTANEAS` | Ejecuciones de `/chat` a la vez en el proceso; las demás esperan su turno | `4` |
-| `NIVEL_RAZONAMIENTO` | Razonamiento interno de Gemini en el router y el verificador (`minimal`, `low`, `medium`, `high` o `predeterminado`) | `minimal` |
-| `DATABASE_URL` | Postgres: `ejecuciones`, `veredictos` y memoria. Heroku la crea sola | ver sección 2 |
-| `REDIS_URL` | Redis con el índice de la política (RAG) | *(secreta)* · responde en local; en Heroku, **PENDIENTE (Sebastián)** |
-| `REDIS_PREFIJO` | Índice del grupo en Redis (no es secreto) | `grupo05_v15` |
-| `NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD` | Neo4j del GraphRAG | *(secretas)* · responde en local; en Heroku, **PENDIENTE (Sebastián)** |
-| `NEO4J_DATABASE` | Nombre de la base de Neo4j. En Aura es el id de la instancia, no «neo4j» | *(el de la instancia)* |
-| `N8N_WEBHOOK_URL` | Base del agente de Tesorería en n8n (`…/webhook/c2tf-tesoreria`, contratos §12) | *(la de la instancia)* |
-| `TOKEN_A2A_N8N` | Token Bearer del canal con n8n (distinto de `TOKEN_A2A`); el mismo va en la credencial `c2tf-tesoreria-token` de n8n | *(secreto)* |
-| `TIMEOUT_N8N_SEG` | Espera máxima a n8n; si vence, «No se pudo generar la solicitud de reposición» | `15` |
-| `N8N_BASE_URL` / `N8N_API_KEY` | Solo para administrar n8n y capturar la evidencia (API pública). El principal no las lee; no van a Heroku | *(secretas)* |
-| `APP_MODULE` | Qué app levanta el `Procfile`: `api.app:app` o `src.verificador.app:app` | `api.app:app` |
-| `MOSTRAR_TRAZAS` | `1` muestra en la terminal cada paso del ReAct | `0` o `1` |
-| `TEST_DATABASE_URL` | Solo para pruebas: base que `tests/test_persistencia.py` puede borrar | ver sección 2 |
+| **Alex** (`aleexng1`) | Caso y contratos, router y grafo principal, verificador A2A, golden set y evaluador, evidencias, README, ampliación n8n | 28: #92, #93 (estructura y pauta); #96, #97, #98 (router, verificador, golden set); #101, #102, #114 (evaluador y corrida 57/57); #104 (canal A2A con token); #106, #107, #120, #122, #123 (`/chat` asíncrono, tope, `detail`, tiempo del router, `sin_ruta`); #105, #116, #124, #125, #128, #130, #131 (documentación, diagnóstico, trazas); #109, #110, #113, #117, #127, #132 (evidencias y pruebas); #133 (ampliación n8n) |
+| **Matías Muñoz** (`MatiasmunozB`) | `revisar_gasto` (ReAct y parada), juez, seguridad y MCP de fondos | 9: #95 (ReAct, MCP y seguridad); #103, #108 (piso por verificación, `hora_limite`, juez solo al aprobar); #121, #126 (tiempo máximo y respaldo «pegajoso»); #112, #115, #118, #129 (evidencias de seguridad, ReAct y MCP en Heroku) |
+| **Eduardo Basaure** (`ebasaurep-eng`) | RAG, GraphRAG, `consulta_politica` y chat web | 2: #99 (RAG, GraphRAG, consulta y chat web); #111 (web asíncrona y validación RAG/GraphRAG). Abierto: #119 (fondos en GraphRAG) |
+| **Sebastián Mardones** (`Sebamardones`) | Heroku, Postgres, resiliencia y memoria | 1: #94 (persistencia en Postgres, respaldo de modelo y memoria). Además, el despliegue de las dos apps en Heroku (release v30) |
 
 ---
 
-## 6. Evidencias
+## 11. Enlaces
 
-Una carpeta por prueba de la pauta en [`evidencias/`](evidencias/). El estado de cada una (qué
-muestra, qué falta y de quién es) está en **[docs/mapa-evidencias.md](docs/mapa-evidencias.md)**.
+- [docs/mapa-evidencias.md](docs/mapa-evidencias.md): el estado de cada evidencia, con dueño.
+- [docs/contratos.md](docs/contratos.md): `/chat`, `GET /registro`, A2A (§5), tabla `ejecuciones`
+  (§7) y n8n (§12).
+- [docs/despliegue.md](docs/despliegue.md): Config Vars, verificación después del deploy y la ventana del #119.
+- [docs/decisiones-alex.md](docs/decisiones-alex.md): decisiones de diseño.
+- [docs/pauta.md](docs/pauta.md) y [docs/reparto.md](docs/reparto.md): qué se evalúa y quién hace qué.
+- [docs/medicion-tiempos.md](docs/medicion-tiempos.md) y [docs/diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md).
+- [evidencias/README.md](evidencias/README.md) y [n8n/README.md](n8n/README.md).
 
-Scripts para regenerar las evidencias de Alex (con los servicios levantados):
-
-```bash
-python evidencias/dos-recorridos/capturar.py --url http://127.0.0.1:8000 --log principal.log
-python evidencias/a2a/capturar.py --log-verificador verificador.log
-python evidencias/a2a/capturar_token.py --log-verificador verificador.log
-FORZAR_FALLO_A2A=1 python evidencias/a2a/capturar.py --solo 02 --prefijo fallo-forzado-
-```
-
-`principal.log` y `verificador.log` son la salida de cada `uvicorn`, por ejemplo con
-`uvicorn … 2>&1 | tee verificador.log`. Los scripts tapan claves y tokens con `***` y no guardan
-imágenes.
-
----
-
-## 7. Ampliaciones declaradas
-
-| Ampliación | Puntos | Estado | Cómo reproducirla |
-|---|---|---|---|
-| RAG documental | 0,5 | Código en `main`; Redis responde en local. **PENDIENTE (Eduardo):** la evidencia propia en `evidencias/ampliacion-rag/` (`capturar_consultas.py` ya está) | Con `REDIS_URL`, `REDIS_PREFIJO` y `EMBEDDING_MODEL`: mandar a `/chat` «¿Cuál es el plazo máximo para rendir un gasto?» → la respuesta cita `[Fuente: …]` |
-| Evaluación con golden set | 0,5 | Hecho. Corrida final con todo unido: **57/57** casos, router 59/59 (`evidencias/ampliacion-evaluacion/informe-20261126T193234.md`) | `python -m evaluacion.evaluar --validar` (formato), luego `python -m evaluacion.evaluar --pausa 20` con `DATABASE_URL` y el verificador levantado. Si se corta por cuota: `--retomar --pausa 20` |
-| Memoria persistente | 0,5 | Checkpointer en Postgres en `main`. **PENDIENTE (Sebastián):** evidencia | Mandar dos mensajes con el mismo `thread_id`, reiniciar el principal y comprobar que el tercero recuerda la conversación |
-| MCP | 0,5 | Hecho (servidor stdio `fondos-los-alerces`, con `consultar_fondo`). El ReAct lo llama por `/chat`, con `id_ejecucion`, en `evidencias/dos-recorridos/03-revisar-gasto.md` | `python -m src.mcp_fondos.servidor --listar`, y una revisión de gasto en la que el ReAct llama a `consultar_fondo` |
-| GraphRAG | 1,0 | Código y catálogo en `main`; Neo4j responde en local (24 nodos, con `NEO4J_DATABASE`). **PENDIENTE (Eduardo):** aprobar el catálogo y la evidencia | `python -m src.conocimiento.grafo.cargar_grafo --plan` (sin Neo4j). La carga real va con autorización (ver `src/conocimiento/grafo/README.md`). Después, «¿Cuál es el tope de hotel para un jefe de tienda?» por `/chat` |
-| **De respaldo:** n8n A2A | 1,0 | Hecho en local contra el n8n del grupo (evidencia en `evidencias/ampliacion-n8n/`, ejecución n8n `3630`). **PENDIENTE (Sebastián):** las Config Vars en Heroku (`N8N_WEBHOOK_URL`, `TOKEN_A2A_N8N`) | Ver abajo |
-
-### Ampliación n8n: reposición de fondo por A2A
-
-Es un caso **distinto de la verificación de boletas**: el agente de Tesorería, hecho en n8n (flujo
-`c2tf-tesoreria-a2a`), arma la solicitud de reposición de un fondo con sus gastos aprobados, y el
-principal la usa en la respuesta. Contrato en `docs/contratos.md` §12; flujo, importación y
-credencial en [`n8n/README.md`](n8n/README.md).
-
-Cómo reproducirla:
-1. Importa y activa `n8n/c2tf-tesoreria-a2a.json` en n8n, con la credencial `c2tf-tesoreria-token`
-   (`Authorization: Bearer <TOKEN_A2A_N8N>`). Los pasos están en `n8n/README.md`.
-2. En el `.env` del principal: `N8N_WEBHOOK_URL`, `TOKEN_A2A_N8N` y `DATABASE_URL`.
-3. Aprueba uno o más gastos del fondo FR-001 por `/chat`, por ejemplo GS-01 y GS-02:
-   `python evidencias/ampliacion-n8n/capturar.py aprobar`.
-4. Pregunta por `/chat`: «¿Cuánto hay que reponer al fondo FR-001?». La respuesta trae la solicitud
-   `REP-FR001-…` con el total, los totales por cuenta y el detalle, y `GET /registro/{id}` muestra
-   `ruta = reposicion_fondo` y `hubo_a2a = true`. `capturar.py reposicion <log>` genera la evidencia.
-5. Si n8n no responde (o vence `TIMEOUT_N8N_SEG`), el `detail` dice «No se pudo generar la solicitud
-   de reposición: …», sin total.
-
-Pruebas sin red: `python -m pytest tests/test_reposicion_fondo.py`. Usan un n8n simulado y cubren
-éxito, 403, timeout, n8n caído, un total que no calza y sin gastos.
-
----
-
-## 8. Integrantes y aportes
-
-| Integrante | Rama | Aportes |
-|---|---|---|
-| **Alex** | `c2tf/alex-integracion` | Caso, estructura y contratos. Router y grafo principal (`src/principal/router.py`, `grafo.py`, `fuera_de_alcance`). Verificador A2A (`src/verificador/`, `delegar_verificador`, cliente y executor A2A, canal con `TOKEN_A2A`). Golden set v1.0 y evaluador con retoma por cuota (`evaluacion/`). Evidencias de recorridos, A2A y evaluación. Medición de tiempos, mapa de evidencias y este README. Ampliación n8n: ruta `reposicion_fondo` y agente de Tesorería en n8n |
-| **Matías Muñoz** | `c2tf/matias-react-seguridad` | Flujo `revisar_gasto` (ReAct con parada por veredicto o `MAX_PASOS_REACT`, piso por verificación antes de registrar, respaldo de modelo), juez, seguridad (acciones permitidas, bloqueo y `revisar_token_a2a` / `proteger_con_token_a2a`) y servidor MCP de fondos. Evidencias del ReAct y del bloqueo en vivo hechas (#109, #115) |
-| **Eduardo Basaure** | `c2tf/eduardo-conocimiento` | RAG de solo lectura sobre Redis, GraphRAG (catálogo de 24 nodos y 27 relaciones, carga y consulta en Neo4j), flujo `consulta_politica` con fuentes verificadas y chat web (`web/`). **Pendiente:** las evidencias de RAG y GraphRAG (Redis y Neo4j ya responden) |
-| **Sebastián Mardones** | `c2tf/sebastian-despliegue` | Persistencia en Postgres (tabla `ejecuciones`, registro de veredictos y checkpointer de memoria) y modelo de respaldo (`obtener_llm_con_respaldo`). **Pendiente:** completar el despliegue en Heroku (Config Vars, un solo proceso), `sin_ruta` en el `CHECK` y las evidencias de despliegue, resiliencia y memoria |
-
-## Estructura
-
-| Carpeta | Qué hay |
-|---|---|
-| `api/` | API FastAPI del principal (`/health`, `/`, `/chat`, `/registro/{id}`) |
-| `src/principal/` | Grafo, router, flujos (`revisar_gasto`, `consulta_politica`, `fuera_de_alcance`), juez y herramientas |
-| `src/verificador/` | Agente verificador de boletas (A2A) |
-| `src/comun/` | Contrato de tipos, configuración, seguridad, registro, modelos y cliente/servidor A2A |
-| `src/conocimiento/` | RAG (Redis) y GraphRAG (Neo4j) |
-| `src/mcp_fondos/` | Servidor MCP con `consultar_fondo` |
-| `web/` | Chat web (lo sirve `GET /`) |
-| `n8n/` | Agente de Tesorería en n8n (`c2tf-tesoreria-a2a.json`, ampliación A2A con n8n) |
-| `datos/` | Política, fondos, rendiciones, boletas y catálogo de cargos (todo ficticio) |
-| `evaluacion/` | Golden set versionado y evaluador |
-| `tests/` | Pruebas (`pytest`) |
-| `evidencias/` | Una subcarpeta por prueba de la pauta y por ampliación |
-| `docs/` | Pauta, reparto, contratos, decisiones, medición de tiempos, despliegue y mapa de evidencias |
+Estructura: `api/` (la API del principal) · `src/principal/` (router, grafo, flujos y herramientas) ·
+`src/verificador/` (el agente A2A) · `src/comun/` (configuración, A2A, registro, memoria y seguridad) ·
+`src/conocimiento/` (RAG y GraphRAG) · `src/mcp_fondos/` · `web/` (chat web) · `evaluacion/` ·
+`evidencias/` · `n8n/` · `datos/` · `tests/` · `docs/`.
