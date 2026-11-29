@@ -505,6 +505,17 @@ def test_seguimiento_interrumpido_no_duplica_post_y_conserva_id(pagina, accion):
 
 
 def test_cancelar_entre_consultas_no_dispara_otro_get(pagina):
+    # Controlar el temporizador para evitar una carrera con Chromium.
+    pagina.js("""
+        const programarPrueba = window.setTimeout;
+        window.setTimeout = (fn, ms, ...args) => {
+            if (ms === 1500) {
+                mock.plazos.push({fn, ms});
+                return programarPrueba(() => {}, 60000);
+            }
+            return programarPrueba(fn, ms, ...args);
+        };
+    """)
     pagina.js("guardar(); preparar202(progreso()); enviar('Consulta')")
     pagina.espera("mock.plazos.some(p => p.ms === 1500)")
     pagina.js("$('cancelar').click(); mock.plazos.find(p => p.ms === 1500).fn()")

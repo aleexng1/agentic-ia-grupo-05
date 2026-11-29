@@ -3,11 +3,19 @@
 import io
 import json
 import runpy
+import sys
 from collections import deque
 from email.message import Message
 from pathlib import Path
+from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
+
+from src.conocimiento.grafo import fondos
+from src.conocimiento.rag.cargar_indice import RUTA_POLITICA, _preparar_documentos
+from src.principal.flujos import consulta_politica
+from tests.test_graphrag_fondos_eduardo import CAMINO
 
 SCRIPT = Path(__file__).resolve().parents[1] / "evidencias/ampliacion-rag/capturar_consultas.py"
 CAPTURA = runpy.run_path(str(SCRIPT))
@@ -58,13 +66,33 @@ def aceptacion(hilo):
                            "consultar": "https://otra.invalid/"})
 
 
-@pytest.mark.parametrize("caso", CAPTURA["CASOS"], ids=["rag", "graphrag"])
+@pytest.fixture
+def respuestas_v2(monkeypatch):
+    doc = next(
+        f for f in _preparar_documentos(RUTA_POLITICA.read_text(encoding="utf-8")) if f["codigo"] == "P03"
+    )
+    rag = Mock()
+    rag.invoke.return_value = [
+        {"politica": doc["politica"], "texto": doc["texto_completo"], "fuente": doc["fuente"], "puntaje": 0.1},
+    ]
+    monkeypatch.setattr(consulta_politica, "buscar_politica", rag)
+    tope = {campo: CAMINO[campo] for campo in ("cargo", "nivel", "tope_clp", "fuente")}
+    monkeypatch.setattr(consulta_politica, "tope_para", Mock(return_value={**tope, "categoria": "Hotel"}))
+    monkeypatch.setattr(fondos, "CONSULTA_FONDOS_HABILITADA", True)
+    monkeypatch.setattr(fondos, "recorrido_fondo", Mock(return_value={
+        **CAMINO, "responsable_ficticio": "Jefatura de Tiendas (ficticia)",
+        "saldo_inicial_ficticio_clp": 20000, "fuente_saldo_inicial": "datos/fondos_ficticios.json",
+    }))
+    return consulta_politica.responder_consulta
+
+
+@pytest.mark.parametrize("caso", CAPTURA["CASOS"], ids=lambda caso: caso.nombre)
 @pytest.mark.parametrize("async_", [True, False], ids=["async", "sync"])
-def test_captura_con_resultado_y_fila(caso, async_, monkeypatch):
-    _, pregunta, politica, hechos, tools = caso
-    texto = f"{' · '.join(hechos)}. [Fuente: datos/politica_ficticia.md#{politica}]"
+def test_captura_con_resultado_y_fila(caso, async_, monkeypatch, respuestas_v2):
+    salida = respuestas_v2(caso.pregunta, "hilo")
     resultado = {"id_ejecucion": ID, "ruta": "consulta_politica", "estado_final": "ok",
-                 "herramientas_usadas": tools, "respuesta": texto, "hubo_a2a": False}
+                 "herramientas_usadas": salida["herramientas_usadas"],
+                 "respuesta": salida["respuesta"], "hubo_a2a": False}
     fila = {**resultado, "fecha": "2026-11-25T10:15:00+00:00", "duracion_ms": 120}
     monkeypatch.setattr(CAPTURA["time"], "sleep", lambda _: None)
     if async_:
@@ -79,28 +107,69 @@ def test_captura_con_resultado_y_fila(caso, async_, monkeypatch):
         operaciones = [lambda hilo: Respuesta(200, {**resultado, "thread_id": hilo})]
     prueba, http = ejecutar(caso, [*operaciones, lambda _: Respuesta(200, fila)])
     assert prueba["resultado"] == "PASS" and all(prueba["validaciones"].values())
-    assert prueba["entrada"]["texto"] == pregunta
-    assert prueba["respuesta"]["respuesta"] == texto
-    assert prueba["respuesta"]["herramientas_usadas"] == tools
-    assert prueba["registro"]["herramientas_usadas"] == tools
+    assert prueba["entrada"]["texto"] == caso.pregunta
+    assert prueba["respuesta"]["respuesta"] == salida["respuesta"]
+    assert prueba["respuesta"]["herramientas_usadas"] == caso.herramientas
+    assert prueba["registro"]["herramientas_usadas"] == caso.herramientas
     assert prueba["registro"]["duracion_ms"] == 120 and prueba["id_ejecucion"] == ID
     assert prueba["consultas_seguimiento"] == 2 * async_
     assert http.llamadas[1:] == [("POST", "https://principal.invalid/chat"),
                                  *[("GET", f"https://principal.invalid/registro/{ID}")] * (1 + 2 * async_)]
 
 
-def test_captura_rechaza_tope_sin_recorrido_de_fondo():
-    caso = CAPTURA["CASOS"][1]
+@pytest.mark.parametrize("caso", CAPTURA["CASOS"][1:], ids=lambda caso: caso.nombre)
+def test_captura_rechaza_tope_sin_recorrido(caso):
     respuesta = {"id_ejecucion": ID, "ruta": "consulta_politica", "estado_final": "ok",
-                 "herramientas_usadas": ["buscar_politica"], "hubo_a2a": False,
-                 "respuesta": "$325.000 CLP por documento. [Fuente: datos/politica_ficticia.md#P03]"}
+                 "herramientas_usadas": caso.herramientas, "hubo_a2a": False,
+                 "respuesta": ". ".join((*caso.hechos, "[Fuente: datos/politica_ficticia.md#P03]"))}
     prueba, _ = ejecutar(caso, [
         lambda hilo: Respuesta(200, {**respuesta, "thread_id": hilo}),
         lambda _: Respuesta(200, {**respuesta, "fecha": "2026-11-25T10:15:00+00:00", "duracion_ms": 120}),
     ])
     assert prueba["resultado"] == "FAIL"
-    assert prueba["validaciones"]["fuente"]
-    assert not prueba["validaciones"]["herramientas"] and not prueba["validaciones"]["respuesta"]
+    assert prueba["validaciones"]["fuente"] and prueba["validaciones"]["herramientas"]
+    assert prueba["validaciones"]["respuesta"] and not prueba["validaciones"]["recorrido"]
+
+
+def test_serie_secuencial_guarda_tres_archivos(monkeypatch, tmp_path, respuestas_v2):
+    casos = CAPTURA["CASOS"]
+    ids = [str(uuid4()) for _ in casos]
+    operaciones = []
+    for caso, id_ in zip(casos, ids):
+        salida = respuestas_v2(caso.pregunta, "hilo")
+        resultado = {"id_ejecucion": id_, "ruta": "consulta_politica", "estado_final": "ok",
+                     "herramientas_usadas": salida["herramientas_usadas"],
+                     "respuesta": salida["respuesta"], "hubo_a2a": False}
+        fila = {**resultado, "fecha": "2026-11-25T10:15:00+00:00", "duracion_ms": 120}
+        operaciones.extend([
+            lambda hilo, resultado=resultado: Respuesta(200, {**resultado, "thread_id": hilo}),
+            lambda _, fila=fila: Respuesta(200, fila),
+        ])
+        (tmp_path / caso.carpeta).mkdir(exist_ok=True)
+    http = HTTP(operaciones)
+    main = CAPTURA["main"]
+    monkeypatch.setitem(main.__globals__, "__file__", str(tmp_path / "ampliacion-rag" / SCRIPT.name))
+    monkeypatch.setitem(main.__globals__, "build_opener", lambda *_: http)
+    monkeypatch.setattr(CAPTURA["getpass"], "getpass", lambda _: CLAVE)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "https://principal.invalid"])
+
+    assert main() == 0
+    assert http.llamadas == [
+        ("GET", "https://principal.invalid/health"),
+        *[llamada for id_ in ids for llamada in (
+            ("POST", "https://principal.invalid/chat"),
+            ("GET", f"https://principal.invalid/registro/{id_}"),
+        )],
+    ]
+    hilos = set()
+    for caso, id_ in zip(casos, ids):
+        destino, = (tmp_path / caso.carpeta).glob(f"captura-*-{caso.nombre}.json")
+        prueba = json.loads(destino.read_text(encoding="utf-8"))
+        assert prueba["caso"] == caso.nombre and prueba["resultado"] == "PASS"
+        assert prueba["id_ejecucion"] == id_
+        assert prueba["entrada"]["texto"] == caso.pregunta
+        hilos.add(prueba["entrada"]["thread_id"])
+    assert len(hilos) == 3
 
 
 def test_sin_resultado_conserva_id_y_sanea_detail_sin_reenviar():

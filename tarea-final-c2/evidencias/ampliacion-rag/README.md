@@ -11,9 +11,8 @@ Las capturas históricas de esta carpeta corresponden a ejecuciones previas.
 
 El RAG documental recupera fragmentos de la política como respaldo del
 tope y su cita. [GraphRAG](../ampliacion-graphrag/README.md) recupera de Neo4j
-el recorrido del fondo al tope; el catálogo local valida su integridad.
-La autenticación en Heroku y las respuestas con `id_ejecucion`
-real siguen pendientes.
+los recorridos por cargo y por fondo; el catálogo local valida su integridad.
+La aceptación del release v2 con `id_ejecucion` real sigue pendiente.
 
 ## Resultados reales históricos, informados por el operador (25-11-2026)
 
@@ -77,27 +76,33 @@ $origen = Read-Host 'Origen HTTPS autorizado del principal de C2 en Heroku'
 ```
 
 Antes de correrlo, completar la [migración y activación coordinadas](../../src/conocimiento/grafo/prototipo_fondos/MIGRACION.md),
-confirmar que el release incluye el flujo de este PR,
+confirmar el release compatible con Neo4j v2 y la activación por Sebastián,
 que Redis, Gemini, Neo4j y Postgres están configurados, y que el principal
 tiene un único proceso `web` para el seguimiento asíncrono. No pasar la
 clave por argumentos. El script verifica `/health` y pide la
-API Key mediante entrada protegida. Envía dos preguntas: tope documental de
-hotel P03 y la comparación relacional de FR-020 para una noche de hotel en
-viaje externo P03. No envía gastos ni
-boletas ni llama al verificador. Hace un único POST por caso, acepta 200
+API Key mediante entrada protegida. Ejecuta en orden tres casos: RAG documental
+(tope de hotel P03), GraphRAG convencional (Jefe de tienda → Jefatura → P03:hotel)
+y GraphRAG con fondos (FR-020 para una noche de hotel en viaje externo P03).
+Los tres deben citar P03 y $325.000 CLP por documento. No envía gastos ni
+boletas ni llama al verificador. Crea un hilo y hace un único POST por caso, acepta 200
 o sigue 202 por UUIDv4, y pide el registro terminal. No sigue redirecciones
 ni la URL `consultar`. Plazo por caso: 105 s por defecto; si el servidor
 usa otro tope, coordinar `--espera`.
 
-Guarda `captura-<UTC>.json` en cada carpeta con entradas, respuestas y
-registro proyectados, duración, estado y controles `PASS`/`FAIL`. Un
+Guarda `captura-<UTC>-<caso>.json`: `rag-documental` en `ampliacion-rag/`,
+y `graphrag-convencional` y `graphrag-fondos` en `ampliacion-graphrag/`. Cada
+archivo contiene entrada, respuesta y registro proyectados, duración, estado y
+controles `PASS`/`FAIL`. Un
 resultado sin fila persistida o sin respuesta completa no acredita el caso.
+Si no se puede cotejar la respuesta terminal con el registro, se detiene la serie.
 Si se pierde la respuesta del POST antes de conocer el ID, no se reenvía.
 Los controles exigen ruta `consulta_politica`, `estado_final: ok`, herramientas
-en orden, monto y fuente esperados. El control documental no incluye FR-020;
-el relacional exige `recorrido_fondo`, la ruta completa, el supuesto y la
-distinción entre saldo inicial, saldo operativo y precio. Los IDs deben coincidir entre aceptación,
-respuesta y registro. `/registro` combina memoria y Postgres: además de la
+en orden, monto y fuente esperados. El documental exige `buscar_politica`, sin
+FR-020 ni recorrido; el convencional exige `tope_para` y `buscar_politica`, con
+el recorrido por cargo. El de fondos exige `recorrido_fondo` y `buscar_politica`,
+el recorrido completo, el supuesto v2 y la distinción entre saldo inicial,
+saldo operativo y precio. Cada caso tiene un `id_ejecucion` distinto y coincidente
+entre aceptación, respuesta y registro. `/registro` combina memoria y Postgres: además de la
 respuesta, comprobar los campos de fila, en particular `fecha` y `duracion_ms`.
 Guardar por separado el origen aprobado, release y extracto sanitizado del log
 correlacionado por ID si se usa para demostrar despliegue. El JSON no incluye

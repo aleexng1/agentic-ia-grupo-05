@@ -24,7 +24,9 @@ si se pide Analista de Operaciones, informa incompatibilidad sin consultar
 Neo4j ni Redis. El saldo inicial ficticio proviene de la referencia
 versionada; el saldo actual corresponde al MCP.
 
-La ampliación sigue deshabilitada. Quedan pendientes la
+La ampliación sigue deshabilitada (`CONSULTA_FONDOS_HABILITADA=0` o ausente).
+Sebastián la habilitará con `CONSULTA_FONDOS_HABILITADA=1` mediante Config Vars,
+después de verificar la migración y el release compatible. Quedan pendientes la
 [migración](../../src/conocimiento/grafo/prototipo_fondos/MIGRACION.md)
 (v1: 24/27; v2: 24/32 base más 1/1 de extensión), el despliegue y la
 captura autenticada con `id_ejecucion` real.
@@ -128,12 +130,13 @@ credenciales, correos, URI de servicios ni datos personales en el CSV.
 comparación de identidades para la idempotencia; consulta tabular completa
 sin truncar y trazas originales 7/7 y 5/5, si se conservan.
 
-**Pendiente en Heroku:** el [capturador](../ampliacion-rag/README.md) compara «¿Cuál es
-el tope de hotel para un viaje externo (P03)?» con «¿Le alcanza el fondo FR-020 a
-su responsable para una noche de hotel en un viaje externo (P03)?». Ambos citan
-P03 y $325.000 por documento. El segundo debe agregar el camino completo y la
-comparación con $20.000 de saldo inicial ficticio, sin deducir el precio de la noche
-ni el saldo operativo. La captura requiere el ID de ambos casos y sus registros.
+**Pendiente en Heroku:** el [capturador](../ampliacion-rag/README.md) ejecutará
+el control RAG documental, el GraphRAG convencional de Jefe de tienda y el GraphRAG
+con fondos para FR-020. Los tres citan P03 y $325.000 CLP por documento. El
+convencional exige el recorrido por cargo; el de fondos, el camino completo desde
+FR-020, el supuesto v2 y la comparación con $20.000 de saldo inicial ficticio,
+sin deducir el precio de la noche ni el saldo operativo. Cada caso requiere su
+propio ID, registro y archivo.
 
 
 ## Aceptacion real Heroku - 28/11/2026

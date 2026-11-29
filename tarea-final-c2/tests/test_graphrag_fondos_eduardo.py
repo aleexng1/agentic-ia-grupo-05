@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import runpy
 from copy import deepcopy
 from unittest.mock import MagicMock, Mock
 
@@ -117,6 +118,29 @@ def neo4j(servicios, inventario):
 @pytest.fixture
 def habilitado(monkeypatch):
     monkeypatch.setattr(fondos, "CONSULTA_FONDOS_HABILITADA", True)
+
+
+@pytest.mark.parametrize(("valor", "esperado"), [
+    (None, False),
+    ("", False),
+    (" \t ", False),
+    ("0", False),
+    ("false", False),
+    (" FaLsE ", False),
+    ("1", True),
+    ("true", True),
+    (" \t1 ", True),
+    (" \tTrUe ", True),
+    ("yes", False),
+    ("2", False),
+])
+def test_interruptor_leido_del_entorno(monkeypatch, valor, esperado):
+    nombre = "CONSULTA_FONDOS_HABILITADA"
+    if valor is None:
+        monkeypatch.delenv(nombre, raising=False)
+    else:
+        monkeypatch.setenv(nombre, valor)
+    assert runpy.run_path(fondos.__file__)[nombre] is esperado
 
 
 @pytest.mark.parametrize("pregunta", [

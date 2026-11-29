@@ -1,5 +1,7 @@
 """Lectura de la extensión académica Fondo → Cargo → Nivel → Categoría → Tope."""
 
+import os
+
 from langchain_core.tools import ToolException
 from neo4j import READ_ACCESS
 
@@ -23,8 +25,8 @@ from src.conocimiento.grafo.catalogo import (
 from src.conocimiento.grafo.conexion import ErrorGrafo, configuracion, sesion_neo4j
 from src.conocimiento.grafo.consultar import _categoria
 
-# Cambiar solo tras aprobar el catálogo de la extensión y verificar la carga autorizada.
-CONSULTA_FONDOS_HABILITADA = False
+# Se lee al iniciar el proceso; activar solo tras verificar la migración y el release.
+CONSULTA_FONDOS_HABILITADA = os.getenv("CONSULTA_FONDOS_HABILITADA", "").strip().lower() in {"1", "true"}
 TIPO_VINCULO = "FONDO_VINCULADO_A_CARGO_PROPUESTO"
 PROYECTO_FONDOS = "grupo05-tarea-final-c2-graphrag-fondos-propuesta-1"
 
