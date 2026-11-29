@@ -240,6 +240,9 @@ def _datos_juez(
     )
 
 
+TIEMPO_MAXIMO_JUEZ_SEG = 20
+
+
 def _configurar_reintentos_juez(llm):
     """Fija los reintentos del juez: 1 si hay MODELO_RESPALDO, 2 si no (en c1 eran 6)."""
     if "max_retries" not in getattr(type(llm), "model_fields", {}):
@@ -249,6 +252,9 @@ def _configurar_reintentos_juez(llm):
     # C2: con MODELO_RESPALDO el respaldo ES el reintento, así que el principal intenta 1 vez más
     # y no 6 (con 6, el respaldo llegaba después de minutos: docs/medicion-tiempos.md).
     llm.max_retries = 1 if os.getenv("MODELO_RESPALDO", "").strip() else 2
+    # Sin timeout, un 504 de Gemini dejaba al juez esperando hasta el tope de 90 s de /chat.
+    if "timeout" in type(llm).model_fields:
+        llm.timeout = TIEMPO_MAXIMO_JUEZ_SEG
     return llm
 
 
@@ -257,8 +263,12 @@ def _juzgar(
     clasificacion: Clasificacion,
     veredicto: Veredicto,
     validacion: Validacion | None,
+    solo_respaldo: bool = False,
 ) -> dict:
     """Implementación única; evaluado diferencia fallo técnico de dictamen.
+
+    Con solo_respaldo=True (el principal ya falló en el ReAct de este turno) se salta el
+    principal y se usa directo el respaldo, si existe (respaldo «pegajoso»).
 
     C2: prueba el modelo principal y, si falla, MODELO_RESPALDO (cada uno con su salida
     estructurada, porque with_structured_output no se aplica sobre with_fallbacks). Si
@@ -270,7 +280,9 @@ def _juzgar(
             gasto, clasificacion, veredicto, validacion
         )),
     ]
-    for indice, obtener in enumerate(_modelos_juez()):
+    constructores = _modelos_juez()
+    inicio = 1 if solo_respaldo and len(constructores) > 1 else 0
+    for indice, obtener in enumerate(constructores[inicio:], start=inicio):
         try:
             juez = obtener().with_structured_output(_ResultadoJuez, method="json_schema")
             resultado = juez.invoke(mensajes)
@@ -320,6 +332,10 @@ def juzgar_con_validacion(
     clasificacion: Clasificacion,
     validacion: Validacion,
     veredicto: Veredicto,
+    solo_respaldo: bool = False,
 ) -> dict:
-    """Juzga una sola vez incluyendo el resultado determinista como evidencia."""
-    return _juzgar(gasto, clasificacion, veredicto, validacion)
+    """Juzga una sola vez incluyendo el resultado determinista como evidencia.
+
+    solo_respaldo=True: el principal ya falló en el ReAct, así que el juez va directo al respaldo.
+    """
+    return _juzgar(gasto, clasificacion, veredicto, validacion, solo_respaldo)

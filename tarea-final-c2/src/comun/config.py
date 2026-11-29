@@ -96,8 +96,13 @@ def registrar_traza(evento: str, datos: dict) -> None:
     """Imprime un paso del agente de forma legible (qué pasó y con qué datos).
 
     Se apaga poniendo MOSTRAR_TRAZAS=0 en .env.
+
+    Pasa por ocultar_secretos antes de imprimir (Alex): algunas trazas copian el texto de una
+    excepción («observacion», «fondo_error») y en Heroku esto queda en `heroku logs`.
     """
     if os.getenv("MOSTRAR_TRAZAS", "1").strip() == "0":
         return
-    detalle = json.dumps(datos, ensure_ascii=False, indent=2, default=str)
+    from src.comun.errores import ocultar_secretos  # aquí: errores importa registro, que lee config
+
+    detalle = ocultar_secretos(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
     print(f"── [{evento}] ──\n{detalle}")

@@ -128,6 +128,13 @@ def detalle_de_falla(error: Exception, id_ejecucion: str) -> str:
     """Mensaje para una ejecución que falló sin salida (ErrorDeEjecucion del grafo)."""
     mensaje = str(error).rstrip(".")
     ruta = getattr(error, "ruta", None)
+    if getattr(error, "etapa", None) == "router":
+        # Ningún modelo del router respondió (TIMEOUT_ROUTER_SEG por intento): no corrió ningún flujo.
+        probados = getattr(error, "modelos", [])
+        quienes = ("ni el modelo principal ni el de respaldo respondieron" if "respaldo" in probados
+                   else "el modelo principal no respondió y no hay MODELO_RESPALDO")
+        return _con_id(f"No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque "
+                       f"{quienes}. {mensaje}. No se ejecutó ningún flujo ni se registró ningún gasto.", id_ejecucion)
     if getattr(error, "del_modelo", False):
         # Falló Gemini (router, ReAct o lectura): ningún paso llegó a registrar.
         if ruta == "revisar_gasto":

@@ -77,6 +77,95 @@ def test_si_fallan_todos_los_modelos_se_propaga_el_error():
         clasificar("¿Cuál es el plazo?", modelos=[("principal", ModeloFalso(error=RuntimeError("503")))])
 
 
+def test_si_fallan_todos_lleva_el_error_original_y_los_modelos_probados():
+    original = TimeoutError("timed out")
+    modelos = [("principal", ModeloFalso(error=RuntimeError("503"))), ("respaldo", ModeloFalso(error=original))]
+    with pytest.raises(router.RouterSinRespuesta) as fallo:
+        clasificar("¿Cuál es el plazo?", modelos=modelos)
+    assert fallo.value.original is original and fallo.value.modelos == ["principal", "respaldo"]
+
+
+# ---------------------------------------------------------------------------
+# Tiempo máximo por llamada (TIMEOUT_ROUTER_SEG), sin LLM
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("valor", "segundos"), [(None, 10.0), ("", 10.0), ("4.5", 4.5)])
+def test_timeout_router_por_defecto_y_configurable(monkeypatch, valor, segundos):
+    if valor is None:
+        monkeypatch.delenv("TIMEOUT_ROUTER_SEG", raising=False)
+    else:
+        monkeypatch.setenv("TIMEOUT_ROUTER_SEG", valor)
+    assert router.timeout_router_seg() == segundos
+
+
+@pytest.mark.parametrize("valor", ["diez", "0", "-3"])
+def test_timeout_router_no_valido_avisa(monkeypatch, valor):
+    monkeypatch.setenv("TIMEOUT_ROUTER_SEG", valor)
+    with pytest.raises(ValueError, match="TIMEOUT_ROUTER_SEG"):
+        router.timeout_router_seg()
+
+
+@pytest.mark.parametrize("con_respaldo", [True, False])
+def test_modelos_del_router_tienen_tiempo_maximo_y_un_reintento(monkeypatch, con_respaldo):
+    monkeypatch.setenv("GOOGLE_API_KEY", "clave-falsa-sin-red")
+    monkeypatch.setenv("MODELO_PRINCIPAL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("TIMEOUT_ROUTER_SEG", "7")
+    if con_respaldo:
+        monkeypatch.setenv("MODELO_RESPALDO", "gemini-3.5-flash")
+    else:
+        monkeypatch.delenv("MODELO_RESPALDO", raising=False)
+    modelos = dict(router._modelos())
+    assert list(modelos) == (["principal", "respaldo"] if con_respaldo else ["principal"])
+    assert modelos["principal"].timeout == 7 and modelos["principal"].max_retries == 2  # 2 intentos = 1 reintento
+    if con_respaldo:
+        assert modelos["respaldo"].timeout == 7 and modelos["respaldo"].max_retries == 1
+
+
+@pytest.fixture
+def gemini_colgado(monkeypatch):
+    """Un «Gemini» local que acepta la conexión y nunca responde. Cuenta las conexiones (intentos)."""
+    import socket
+    import threading
+
+    servidor = socket.socket()
+    servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    servidor.bind(("127.0.0.1", 0))
+    servidor.listen(20)
+    conexiones = []
+
+    def aceptar():
+        while True:
+            try:
+                conexiones.append(servidor.accept()[0])
+            except OSError:
+                return
+
+    threading.Thread(target=aceptar, daemon=True).start()
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{servidor.getsockname()[1]}")
+    monkeypatch.setenv("GOOGLE_API_KEY", "clave-falsa-sin-red")
+    monkeypatch.setenv("MODELO_PRINCIPAL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("MODELO_RESPALDO", "gemini-3.5-flash")
+    monkeypatch.setenv("TIMEOUT_ROUTER_SEG", "0.5")
+    yield conexiones
+    servidor.close()
+    for conexion in conexiones:
+        conexion.close()
+
+
+def test_router_con_gemini_colgado_corta_reintenta_una_vez_y_prueba_el_respaldo(gemini_colgado):
+    """Con los modelos reales de LangChain: sin timeout esto quedaría colgado (6 intentos, sin tope)."""
+    import time
+
+    inicio = time.monotonic()
+    with pytest.raises(router.RouterSinRespuesta) as fallo:
+        clasificar("¿Cuál es el plazo para rendir?")
+    segundos = time.monotonic() - inicio
+    assert len(gemini_colgado) == 3  # principal: 2 intentos (1 reintento); respaldo: 1
+    assert fallo.value.modelos == ["principal", "respaldo"]
+    assert 1.5 <= segundos < 8  # 3 × 0,5 s + la espera entre intentos del principal (~1-2 s)
+
+
 # ---------------------------------------------------------------------------
 # Con LLM: 15 mensajes realistas
 # ---------------------------------------------------------------------------

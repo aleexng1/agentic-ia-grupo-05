@@ -19,6 +19,8 @@ Documentos del grupo:
 - [docs/reparto.md](docs/reparto.md): quién hace qué.
 - [docs/contratos.md](docs/contratos.md): formatos de `/chat`, de A2A y de la tabla `ejecuciones`.
 - [docs/medicion-tiempos.md](docs/medicion-tiempos.md): tiempos medidos y presupuesto para Heroku.
+- [docs/despliegue.md](docs/despliegue.md): lista de chequeo del despliegue en Heroku y ventana del #119.
+- [docs/diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md): revisión de solo lectura del Heroku actual antes del deploy final.
 
 ---
 
@@ -147,7 +149,9 @@ Endpoints del principal:
 Despliegue previsto: dos apps de Heroku con el mismo `Procfile`
 (`web: uvicorn $APP_MODULE --host 0.0.0.0 --port $PORT`). Usan `APP_MODULE=api.app:app` y
 `APP_MODULE=src.verificador.app:app`, y el buildpack de monorepo con `APP_BASE=tarea-final-c2`.
-**PENDIENTE (Sebastián):** la URL, las Config Vars y la evidencia. Como `revisar_gasto` tarda
+**Lista de chequeo del despliegue** (Config Vars de cada app, un solo proceso web, comandos para
+revisar sin mostrar valores, verificación y la ventana del #119): [docs/despliegue.md](docs/despliegue.md).
+**PENDIENTE (Sebastián):** la URL y la evidencia. Como `revisar_gasto` tarda
 31–52 s y Heroku corta a los 30 s, `/chat` es asíncrono (ver abajo y
 [docs/medicion-tiempos.md](docs/medicion-tiempos.md)).
 
@@ -202,6 +206,13 @@ Respuesta final (abreviada): la fila de `ejecuciones` más el estado y el `resul
 - **Tope global:** si la ejecución pasa de `TIEMPO_MAX_EJECUCION_SEG` (90 s), queda en `error` sin
   resultado. También vale con `?esperar=true`. La hora límite se le pasa al ReAct (`hora_limite`) para
   que, pasado el tope, no registre el veredicto (hecho en #108).
+- **Tiempo por llamada a Gemini:**
+  - **Router:** hasta `TIMEOUT_ROUTER_SEG` (10 s) por intento, con 1 reintento real y después el respaldo.
+  - **ReAct y juez:** hasta 20 s por intento. Con `MODELO_RESPALDO` el principal intenta **una sola vez**
+    y el respaldo hace de reintento (en `langchain-google-genai` 4.x, `max_retries` cuenta intentos totales).
+  - **Un 504 aislado** cabe en los 90 s y termina en `fallback`.
+  - **Si el principal está caído toda la ejecución,** lo corta el tope global: `error`, sin veredicto.
+  - Tabla de escenarios: `docs/contratos.md` §2.
 - **Modo síncrono** (como antes, para uso local, pruebas o el evaluador): `POST "$URL/chat?esperar=true"`
   responde `200` con la respuesta completa. En Heroku no sirve para `revisar_gasto` (corte a los 30 s).
 - **Límite:** el estado y la respuesta completa se guardan en la memoria del proceso. Tras un
@@ -260,6 +271,7 @@ git ignora; en Heroku van como Config Vars. **Nunca** se suben valores reales.
 | `GOOGLE_API_KEY` | Clave de Gemini (Google AI Studio) | *(secreta)* |
 | `MODELO_PRINCIPAL` | Modelo del router, del ReAct, del juez y del verificador | `gemini-3.5-flash-lite` |
 | `MODELO_RESPALDO` | Modelo al que se cambia si el principal falla (cuota, 503, timeout). Vacío = sin respaldo | `gemini-3.5-flash` |
+| `TIMEOUT_ROUTER_SEG` | Segundos máximos por intento del router a Gemini (2 intentos y después el respaldo) | `10` |
 | `EMBEDDING_MODEL` | Modelo de embeddings del RAG (el mismo con que se cargó el índice) | *(el del curso)* |
 | `API_KEY_SERVICIO` | Clave que piden `/chat` y `/registro` (cabecera `X-API-Key`) | *(secreta, generada)* |
 | `TOKEN_A2A` | Token del canal A2A; el **mismo** en el principal y en el verificador | *(secreto, generado)* |
@@ -340,4 +352,4 @@ imágenes.
 | `evaluacion/` | Golden set versionado y evaluador |
 | `tests/` | Pruebas (`pytest`) |
 | `evidencias/` | Una subcarpeta por prueba de la pauta y por ampliación |
-| `docs/` | Pauta, reparto, contratos, decisiones, medición de tiempos y mapa de evidencias |
+| `docs/` | Pauta, reparto, contratos, decisiones, medición de tiempos, despliegue y mapa de evidencias |

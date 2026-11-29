@@ -150,6 +150,25 @@ def _obtener_respaldo():
     return ChatGoogleGenerativeAI(model=nombre, temperature=TEMPERATURA, max_retries=1, timeout=20)
 
 
+TIEMPO_MAXIMO_LLM_SEG = 20
+
+
+def _limitar_llamadas(llm, reintentos: int):
+    """Fija un tiempo máximo por llamada y pocos reintentos al modelo principal.
+
+    Por defecto ChatGoogleGenerativeAI no tiene timeout y reintenta 6 veces: ante un 504 de
+    Gemini el turno se quedaba esperando y el tope de 90 s de /chat lo cortaba antes de que
+    entrara el respaldo. LangChain lee estos atributos en cada solicitud, así que no hace
+    falta reconstruir el cliente. Si el objeto no los tiene (un modelo de prueba), no se toca.
+    """
+    campos = getattr(type(llm), "model_fields", {})
+    if "timeout" in campos:
+        llm.timeout = TIEMPO_MAXIMO_LLM_SEG
+    if "max_retries" in campos:
+        llm.max_retries = reintentos
+    return llm
+
+
 def _modelos_react() -> list[tuple[str, object]]:
     """[("principal", modelo), ("respaldo", modelo)] con las herramientas ya enlazadas.
 
@@ -157,21 +176,31 @@ def _modelos_react() -> list[tuple[str, object]]:
     para saber CUÁL respondió: si fue el respaldo, el turno termina como "fallback".
     (Igual que hace el router de Alex con with_structured_output.)
     """
-    modelos = [("principal", obtener_llm().bind_tools(HERRAMIENTAS))]
     respaldo = _obtener_respaldo()
+    principal = _limitar_llamadas(obtener_llm(), reintentos=1 if respaldo is not None else 2)
+    modelos = [("principal", principal.bind_tools(HERRAMIENTAS))]
     if respaldo is not None:
         modelos.append(("respaldo", respaldo.bind_tools(HERRAMIENTAS)))
     return modelos
 
 
-def invocar_con_respaldo(modelos: list[tuple[str, object]], mensajes: list) -> tuple[object, bool]:
+def invocar_con_respaldo(
+    modelos: list[tuple[str, object]], mensajes: list, solo_respaldo: bool = False
+) -> tuple[object, bool]:
     """Prueba los modelos en orden. Devuelve (respuesta, True si respondió el respaldo).
 
     Solo cambia de modelo si el anterior lanza una excepción (cuota, 503, timeout): nunca
     inventa una respuesta. Si fallan todos, relanza el error del último.
+
+    Respaldo «pegajoso»: con solo_respaldo=True (el principal ya falló en este turno) se salta
+    el principal y se va directo al respaldo. Así una caída completa de Gemini no cuesta 20 s
+    más en cada vuelta y la ejecución no llega al tope de 90 s de /chat.
     """
+    inicio = 1 if solo_respaldo and len(modelos) > 1 else 0
+    if inicio:
+        registrar_traza("respaldo_pegajoso", {"salta": modelos[0][0], "usa": modelos[1][0]})
     ultimo_error = None
-    for indice, (nombre, modelo) in enumerate(modelos):
+    for indice, (nombre, modelo) in enumerate(modelos[inicio:], start=inicio):
         try:
             return modelo.invoke(mensajes), indice > 0
         except Exception as error:
@@ -461,7 +490,9 @@ def construir_agente(checkpointer=None):
             return {"messages": [AIMessage(MENSAJE_TIEMPO_AGOTADO)], "estado_final": "error"}
         pasos = estado.get("pasos", 0) + 1
         respuesta, respondio_respaldo = invocar_con_respaldo(
-            modelos, [SystemMessage(PROMPT_SISTEMA), *estado["messages"]]
+            modelos,
+            [SystemMessage(PROMPT_SISTEMA), *estado["messages"]],
+            solo_respaldo=bool(estado.get("uso_respaldo")),  # el principal ya falló en este turno
         )
         texto_respuesta = respuesta.text or ""
         sin_veredicto_del_turno = not _emitio_veredicto_valido_en_turno(estado["messages"])
@@ -652,7 +683,11 @@ def construir_agente(checkpointer=None):
             ajustes.append(f"las reglas exactas exigen {piso.upper()} ({reglas})")
 
         if veredicto["decision"] == "aprobar":
-            juicio = juzgar_con_validacion(gasto, clasificacion, validacion, veredicto)
+            # 5.º argumento = solo_respaldo: si el principal ya falló en el ReAct, el juez va
+            # directo al respaldo (respaldo «pegajoso»).
+            juicio = juzgar_con_validacion(
+                gasto, clasificacion, validacion, veredicto, bool(estado.get("uso_respaldo"))
+            )
         else:
             # El juez solo puede bajar una aprobación: con observar o rechazar no cambia nada,
             # así que no se gasta una llamada a Gemini (docs/medicion-tiempos.md).

@@ -57,7 +57,10 @@ medido desde afuera (±0,1 s).
 (5 a 10 llamadas seguidas a Gemini). Reducir reintentos ayuda solo cuando algo falla; para entrar
 en 30 s hay que bajar las llamadas en serie.
 
-## Configuración actual de reintentos y tiempos límite (leída del código)
+## Configuración de reintentos y tiempos límite al 2026-11-25 (leída del código)
+
+> **Histórico.** Así estaba antes del #121 y el #122. La configuración vigente está en la
+> «Actualización 2026-11-29», más abajo, y en `docs/contratos.md` §2.
 
 | Pieza | Dónde | Reintentos | Tiempo límite por llamada | Respaldo |
 |---|---|---|---|---|
@@ -161,6 +164,50 @@ reintentos silenciosos del SDK ante un 503 es plausible (1+2+4+8 s de espera), p
 comprobado. Con `/chat` asíncrono, esa variación ya no rompe la solicitud HTTP, pero sigue
 haciendo falta un **tiempo límite por llamada** y **menos intentos**: sin eso, una sola llamada
 colgada consume el tope de 90 s. Ese cambio es de Sebastián, en `obtener_llm`.
+
+## Actualización 2026-11-29: tiempo máximo por llamada (#121 y router)
+
+**Qué significa `max_retries`.** En `langchain-google-genai` 4.4.2, `max_retries=N` se convierte
+en `HttpRetryOptions(attempts=N)`, y `attempts` **cuenta el primer intento**. Se midió contra un
+servidor local que acepta la conexión y nunca responde, sin Gemini:
+
+| Configuración | Hasta fallar | Intentos |
+|---|---|---|
+| `timeout=2`, `max_retries=1` | 2,0 s | 1 (sin reintento) |
+| `timeout=2`, `max_retries=2` | 5,8 s | 2 (≈1,8 s de espera entre los dos) |
+| por defecto (sin timeout, 6) | sigue colgado a los 12 s | — |
+
+**Configuración actual** (reemplaza la tabla de arriba para estas piezas):
+
+| Pieza | Intentos del principal | Tiempo por intento | Respaldo | Peor caso de la pieza |
+|---|---|---|---|---|
+| Router (`TIMEOUT_ROUTER_SEG`) | 2 (1 reintento) | 10 s | 1 intento, 10 s | ≈ 32 s |
+| Un turno del ReAct (#121) | 1 (2 sin respaldo) | 20 s | 1 intento, 20 s | ≈ 40 s |
+| Juez (#121) | 1 (2 sin respaldo) | 20 s | 1 intento, 20 s | ≈ 40 s |
+| A2A | — | `TIMEOUT_A2A_SEG` = 20 s | «observar» + `fallback` | 20 s |
+
+**Qué se midió** (sin Gemini, con un servidor local que acepta la conexión y nunca responde, y
+con el ReAct real guionado por `/chat`):
+- **El corte por intento:** la tabla de arriba (2,0 s y 5,8 s).
+- **Router colgado** (`TIMEOUT_ROUTER_SEG=0,5`, LangChain real): 3 conexiones (principal 2,
+  respaldo 1) y corta en segundos. `GET /registro` da el `detail` del router (#122, pruebas).
+- **ReAct con el principal que da timeout en cada llamada:**
+  - Si el respaldo responde, termina en `fallback` con veredicto, pero el principal falló **en cada
+    uno de los 3 turnos**: no hay cortocircuito.
+  - Si fallan los dos, termina en `error` sin resultado ni registro (revisión del #121).
+
+**Peor caso frente a los 90 s de `TIEMPO_MAX_EJECUCION_SEG`** (calculado con lo medido; no hubo una
+caída real de Gemini durante la medición):
+
+| Escenario | Cálculo | ¿Cabe? | Qué lo corta y cómo termina |
+|---|---|---|---|
+| **504 o cuelgue aislado** del principal | Base (7–12 s recientes; 31–52 s el 2026-11-25) + ≤ 20 s (ReAct o juez) o ≤ 12 s (router) + reintento o respaldo | Sí (≤ ~75 s) | El tiempo máximo por llamada. `fallback` si respondió el respaldo |
+| **Principal caído toda la ejecución** | Router ≈ 22 s + 4–5 turnos × (20 s + respaldo) + juez 20 s ⇒ > 120 s | **No** | `TIEMPO_MAX_EJECUCION_SEG` y `hora_limite`: `error` sin veredicto y sin registrar |
+| **Los dos modelos caídos** | Router: 10 + ~2 + 10 + 10 ≈ 32 s | Sí | El tiempo máximo del router: `error` con el `detail` «el router no pudo clasificar el mensaje…» |
+| Fallas rápidas (503 o 429 en ~1 s) | +1 s por llamada fallida | Sí | — |
+
+**Para que la caída total del principal también cupiera** falta el «cortocircuito» propuesto arriba:
+después de la primera falla del principal, seguir con el respaldo (Matías, observación del #121).
 
 ## Cómo repetir la medición
 

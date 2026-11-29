@@ -75,7 +75,8 @@ Criterios y puntos según [pauta.md](pauta.md). Cada evidencia muestra la **entr
 ## Pendientes que cruzan áreas (al 2026-11-26)
 - **Persistencia (Sebastián): hecha.** `registro_veredictos`, la tabla `ejecuciones` y la memoria
   por `thread_id` están en Postgres (`contratos.md` §9). Sigue abierto, de Sebastián:
-  - agregar `"sin_ruta"` al `CHECK` de `ruta` (§7);
+  - ~~agregar `"sin_ruta"` al `CHECK` de `ruta` (§7)~~: resuelto por Alex, con autorización,
+    con una migración que se aplica sola (revisar: Sebastián);
   - guardar `en_proceso` y la respuesta completa en Postgres (§2).
 - **Despliegue (Sebastián):** opción preferida, buildpack de monorepo con `APP_BASE=tarea-final-c2`,
   en dos apps de Heroku con el `Procfile` de `tarea-final-c2/`:

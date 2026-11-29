@@ -26,6 +26,17 @@ un índice de dónde quedó cada uno. Lo que todavía no está implementado va m
 
 - Si la salida del LLM no es una ruta válida, se usa `fuera_de_alcance` (nunca se inventa una ruta).
 - Una falla del proveedor no se disfraza de `fuera_de_alcance`: se propaga como error.
+- **Tiempo máximo y respaldo** (`c2tf/alex-timeout-router`):
+  - Cada llamada a Gemini tiene como máximo `TIMEOUT_ROUTER_SEG` segundos (10 por defecto).
+  - El principal tiene 2 intentos (1 reintento). Si sigue fallando, entra `MODELO_RESPALDO`, con 1 intento.
+  - Peor caso del router: 10 + ~2 de espera + 10 + 10 ≈ **32 s** dentro de los 90 s de `TIEMPO_MAX_EJECUCION_SEG`.
+  - Se aplica con `src/comun/modelos.limitar_llamadas`. En `langchain-google-genai` 4.x, `max_retries`
+    es la cantidad de **intentos**, contando el primero: `max_retries=1` es sin reintento.
+- Si no responde ningún modelo, `clasificar` lanza `RouterSinRespuesta`:
+  - es un `RuntimeError` con el texto del error original, que queda en `.original`;
+  - `.modelos` lista los que se probaron.
+  - `GET /registro/{id}` responde `estado = "error"` con un `detail` propio (tabla de §2).
+  - En modo síncrono, la respuesta es 502 con el error traducido, como antes.
 - El largo de `texto` (1 a 4000) se revisa **antes** de llamar al modelo (§2, error 422).
 
 ---
@@ -113,6 +124,33 @@ con `"estado": "error"` y su `detail`.
 - en modo síncrono, si termina después del tope, responde `estado_final = "error"`;
 - el ReAct recibe la hora límite (`hora_limite`, §8) para no registrar un veredicto pasado el tope.
 
+**Tiempo por llamada a Gemini, reintentos y peor caso** (#121 y #122; medición en `docs/medicion-tiempos.md`):
+
+- **Cómo se cuentan los intentos:**
+  - En `langchain-google-genai` 4.x, `max_retries` es la cantidad de **intentos totales**, contando el
+    primero: `max_retries=1` no reintenta y `max_retries=2` reintenta una vez, con ~1–2 s de espera.
+  - El tiempo máximo vale para cada intento.
+  - Se fija con `src/comun/modelos.limitar_llamadas` (router) y `_limitar_llamadas` (ReAct).
+
+| Pieza | Principal | Respaldo (`MODELO_RESPALDO`) | Sin respaldo | Peor caso de la pieza |
+|---|---|---|---|---|
+| Router | 2 intentos de hasta `TIMEOUT_ROUTER_SEG` (10 s): **1 reintento real** | 1 intento, 10 s | 2 intentos | ≈ 32 s |
+| Cada turno del ReAct | **1 intento** de hasta 20 s: **sin reintento**, el respaldo hace de reintento | 1 intento, 20 s | 2 intentos | ≈ 40 s por turno |
+| Juez | 1 intento, 20 s (igual que el ReAct) | 1 intento, 20 s | 2 intentos | ≈ 40 s |
+| A2A (verificador) | — | — | — | `TIMEOUT_A2A_SEG` (20 s); si vence, «observar» + `fallback` |
+
+| Escenario | Qué pasa | Qué lo corta | Resultado |
+|---|---|---|---|
+| Sin fallas | 7–12 s en las corridas recientes (Heroku `31d95d09`: 6,8 s; local `a078d302`: 11,4 s). Hasta 31–52 s en la medición del 2026-11-25 | — | `ok` |
+| Un 504 o cuelgue **aislado** del principal | Suma un intento perdido: ≤ 20 s en el ReAct o el juez y ≤ 12 s en el router, más lo que tarde el reintento o el respaldo | El tiempo máximo por llamada | Cabe en 90 s: `fallback` si respondió el respaldo, `ok` si respondió el reintento del router |
+| El principal **caído toda la ejecución** (cada llamada se cuelga) | Router ≈ 22 s hasta que responde el respaldo. Cada turno del ReAct vuelve a probar el principal: +20 s por turno, 4–5 turnos, más el juez: más de 100 s extra | `TIEMPO_MAX_EJECUCION_SEG` (90 s) y `hora_limite` | `error` sin veredicto y sin registrar (`detail` de tope global o de hora límite) |
+| **Los dos modelos** caídos | El router agota sus 3 intentos | El tiempo máximo del router (≈ 32 s) | `error` con el `detail` «el router no pudo clasificar el mensaje…» (tabla de abajo) |
+| Fallas **rápidas** (503 o 429 en ~1 s) | Cada intento falla en ~1 s y entra el respaldo | — | Cabe en 90 s |
+
+Para que la caída total del principal también cupiera, falta el «cortocircuito»: después de la
+primera falla del principal en la ejecución, seguir con el respaldo. Es una propuesta para
+Matías (observación del #121, #100).
+
 Hasta `MAX_EJECUCIONES_SIMULTANEAS` ejecuciones (4 por defecto) corren a la vez; las demás esperan
 su turno, dentro del mismo tope.
 
@@ -140,6 +178,7 @@ su turno, dentro del mismo tope.
 | Falla de una herramienta | `herramientas_con_error` (observación con `status="error"`) | «No se pudo completar la revisión: la herramienta consultar_fondo falló (motivo). El gasto no fue registrado.» |
 | El modelo cerró sin veredicto | `error` sin veredicto y sin lo anterior | «No se pudo completar la revisión: el modelo terminó sin emitir un veredicto. El gasto no fue registrado.» |
 | Falla del modelo | `ErrorDeEjecucion` con un mensaje de Gemini (clave, cuota, permiso, modelo, no disponible) | En `revisar_gasto`: «No se pudo completar la revisión: el modelo no respondió. <mensaje>. El gasto no fue registrado.» Antes de elegir ruta: «No se pudo completar la solicitud: el modelo no respondió. <mensaje>.» |
+| Falla del router | `ErrorDeEjecucion` con `etapa="router"` (`RouterSinRespuesta`: ningún modelo respondió en `TIMEOUT_ROUTER_SEG`, §1) | «No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque ni el modelo principal ni el de respaldo respondieron. <mensaje>. No se ejecutó ningún flujo ni se registró ningún gasto.» Sin respaldo: «…porque el modelo principal no respondió y no hay MODELO_RESPALDO…». La fila de `ejecuciones` va con `ruta = "sin_ruta"` (§7). |
 | Falla de otro servicio | `ErrorDeEjecucion` con otro mensaje (Postgres, tiempo agotado, sin conexión) | En `revisar_gasto`: «No se pudo completar la revisión: <mensaje>. No se entregó ningún veredicto.» |
 | Tope global | «La ejecución superó el tiempo máximo de N s…» | «La ejecución superó el tiempo máximo de N s y se dio por terminada sin resultado. No se entrega ningún veredicto; vuelve a intentarlo.» |
 | Flujo no implementado | «Flujo X todavía no implementado» | «No se pudo completar: el flujo X todavía no está implementado.» |
@@ -309,7 +348,7 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
 |---|---|---|
 | `id_ejecucion` | `TEXT PRIMARY KEY` (uuid4) | `8f0c…` |
 | `fecha` | `TIMESTAMPTZ` | `2026-11-24T10:15:00-03:00` |
-| `ruta` | `TEXT CHECK (consulta_politica, revisar_gasto, fuera_de_alcance)` | `revisar_gasto` |
+| `ruta` | `TEXT CHECK (consulta_politica, revisar_gasto, fuera_de_alcance, sin_ruta)` | `revisar_gasto` |
 | `pasos` | `INTEGER` (vueltas del ReAct; 0 si no hubo) | `4` |
 | `herramientas_usadas` | `JSONB` (lista en orden) | `["buscar_politica","validar_gasto","delegar_verificador"]` |
 | `hubo_a2a` | `BOOLEAN` | `true` |
@@ -331,9 +370,22 @@ Reglas:
   respuesta de `/chat`. Un id repetido no duplica la fila.
 - Si el turno falla **antes** de que el router elija, el grafo manda la fila con
   `ruta = "sin_ruta"` y `estado_final = "error"`. Si el router alcanzó a elegir, la fila lleva
-  esa ruta. **Abierto: pendiente de Sebastián.** El `CHECK` de `ruta` todavía no admite
-  `"sin_ruta"`, así que esa fila se rechaza y queda solo la línea del log. Hay que agregarlo al
-  `CHECK` (y un `ALTER TABLE` si la tabla ya existe en Heroku).
+  esa ruta. Pasa con cada falla del router (§1) y con cada tope global alcanzado antes de que
+  el router elija.
+- **`sin_ruta` en el `CHECK`** (hecho por Alex con autorización, `c2tf/alex-check-sin-ruta`;
+  **revisar: Sebastián**):
+  - Antes, el `CHECK` rechazaba esas filas (`ejecuciones_ruta_check`): quedaba solo la línea del
+    log, y después de un reinicio `GET /registro/{id}` daba 404.
+  - `registro.RUTAS` incluye `"sin_ruta"`, así que una tabla nueva ya nace con él.
+  - **Migración para la tabla que ya existe en Heroku:** `migrar_check_ruta`, llamada desde
+    `crear_tabla_ejecuciones` en el primer guardar o leer de cada proceso (el primer `/chat` o
+    `GET /registro` después del deploy).
+    - Si algún `CHECK` de `ruta` no admite todas las rutas, lo reemplaza por
+      `ejecuciones_ruta_check` con la lista completa, en una sola transacción.
+    - No borra ni modifica filas, porque el `CHECK` nuevo admite todo lo que admitía el viejo.
+    - Es idempotente: si ya está al día, no hace nada. Un candado de Postgres
+      (`pg_advisory_xact_lock`) evita que dos procesos migren a la vez.
+  - Cómo comprobarla en Heroku: [`docs/despliegue.md`](despliegue.md), sección 3.
 
 *(`sin_ruta`, el orden de estados y el flujo no implementado estaban en §11.1.)*
 
@@ -387,6 +439,24 @@ revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_l
   - El registro de veredictos (tabla `veredictos`) está en `src/principal/registro_veredictos.py`.
   - La memoria por `thread_id` es el checkpointer de LangGraph, en `src/comun/memoria.py`.
   - Las tablas se crean solas.
+- **Alcance del fondo por rendir y del registro** (Alex, 2026-11-29; pruebas en
+  `tests/test_fondo_por_hilo.py`). **No es lo mismo:**
+
+  | Qué | Dónde vive | Alcance | Se reinicia con un deploy |
+  |---|---|---|---|
+  | Saldo del fondo (`EstadoAgente["fondo"]`) | Estado del ReAct, guardado por el checkpointer (Postgres) | **Por conversación (`thread_id`)**. Un hilo nuevo parte de `datos/fondos_ficticios.json`, que es lo que entrega `consultar_fondo` por MCP | No: sigue en Postgres con el mismo `thread_id` |
+  | Registro de veredictos (tabla `veredictos`) | Postgres | **Global, por id de gasto**: `insertado`, `actualizado` o `sin_cambios` | No |
+
+  - En **la misma conversación**, aprobar dos veces el mismo gasto lo descuenta **una** vez:
+    `aplicar_veredicto` es idempotente con `gastos_aprobados`.
+  - En **otra conversación**, el fondo parte otra vez del saldo inicial. Si el gasto ya estaba en
+    `veredictos`, el registro dice `actualizado` y el fondo de ese hilo lo descuenta. No es un
+    doble descuento: son dos fondos separados. Es el diseño de c1 (RG-08, GS-26), que aísla los
+    casos.
+  - **Para las evidencias:**
+    - la de memoria persistente usa **el mismo `thread_id`** antes y después del reinicio (el
+      saldo sigue descontado);
+    - la del MCP explica que el hilo es nuevo, o usa un gasto que todavía no esté en `veredictos`.
 - **Sin `DATABASE_URL`** (uso local):
   - la memoria queda en el proceso y las ejecuciones, solo en el log;
   - `revisar_gasto` falla al registrar el veredicto («Falta DATABASE_URL en .env…»).
@@ -420,6 +490,7 @@ Nombres, para qué sirven y valores de ejemplo: ver `.env.example`. Las lee `src
   - `EMBEDDING_MODEL` y `REDIS_PREFIJO`, que pide el RAG de c1;
   - `MOSTRAR_TRAZAS`, para las trazas del ReAct;
   - `NIVEL_RAZONAMIENTO`, para el router y el verificador;
+  - `TIMEOUT_ROUTER_SEG`, el tiempo máximo por llamada del router a Gemini (10 s por defecto, §1);
   - `TIEMPO_MAX_EJECUCION_SEG` y `MAX_EJECUCIONES_SIMULTANEAS`, para `/chat` (§2);
   - `NEO4J_DATABASE`, el nombre de la base en Aura.
 - Las variables `*_REMOTO` y `REMOTO_*` de `.env.example` no las lee el código de las apps: son para
@@ -437,7 +508,7 @@ documentos los citan:
 | Antes | Ahora | Estado |
 |---|---|---|
 | §11.1 `POST /chat` (`thread_id` y `gasto` opcionales, largo del texto, campos de la respuesta, 502 con id) | §2 | definitiva |
-| §11.1 (`sin_ruta`, flujo no implementado, respaldo del router, orden de estados) | §7 | definitiva, salvo `sin_ruta` en el `CHECK`: **Abierto: pendiente de Sebastián** |
+| §11.1 (`sin_ruta`, flujo no implementado, respaldo del router, orden de estados) | §7 | definitiva; `sin_ruta` en el `CHECK` resuelto por Alex (revisar: Sebastián) |
 | §11.1 bis `/chat` asíncrono, `GET /registro/{id}`, tope global, un solo proceso | §2 | definitiva; guardar `en_proceso` y la respuesta en Postgres: **Abierto: pendiente de Sebastián** |
 | §11.1 ter `hora_limite` | §8 | definitiva (implementada en #108) |
 | §11.2 Delegación A2A (canal, `tipo_fallo`, `respuesta_invalida`, ficha) | §5 | definitiva |
