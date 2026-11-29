@@ -439,6 +439,24 @@ revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_l
   - El registro de veredictos (tabla `veredictos`) está en `src/principal/registro_veredictos.py`.
   - La memoria por `thread_id` es el checkpointer de LangGraph, en `src/comun/memoria.py`.
   - Las tablas se crean solas.
+- **Alcance del fondo por rendir y del registro** (Alex, 2026-11-29; pruebas en
+  `tests/test_fondo_por_hilo.py`). **No es lo mismo:**
+
+  | Qué | Dónde vive | Alcance | Se reinicia con un deploy |
+  |---|---|---|---|
+  | Saldo del fondo (`EstadoAgente["fondo"]`) | Estado del ReAct, guardado por el checkpointer (Postgres) | **Por conversación (`thread_id`)**. Un hilo nuevo parte de `datos/fondos_ficticios.json`, que es lo que entrega `consultar_fondo` por MCP | No: sigue en Postgres con el mismo `thread_id` |
+  | Registro de veredictos (tabla `veredictos`) | Postgres | **Global, por id de gasto**: `insertado`, `actualizado` o `sin_cambios` | No |
+
+  - En **la misma conversación**, aprobar dos veces el mismo gasto lo descuenta **una** vez:
+    `aplicar_veredicto` es idempotente con `gastos_aprobados`.
+  - En **otra conversación**, el fondo parte otra vez del saldo inicial. Si el gasto ya estaba en
+    `veredictos`, el registro dice `actualizado` y el fondo de ese hilo lo descuenta. No es un
+    doble descuento: son dos fondos separados. Es el diseño de c1 (RG-08, GS-26), que aísla los
+    casos.
+  - **Para las evidencias:**
+    - la de memoria persistente usa **el mismo `thread_id`** antes y después del reinicio (el
+      saldo sigue descontado);
+    - la del MCP explica que el hilo es nuevo, o usa un gasto que todavía no esté en `veredictos`.
 - **Sin `DATABASE_URL`** (uso local):
   - la memoria queda en el proceso y las ejecuciones, solo en el log;
   - `revisar_gasto` falla al registrar el veredicto («Falta DATABASE_URL en .env…»).
