@@ -162,6 +162,36 @@ comprobado. Con `/chat` asíncrono, esa variación ya no rompe la solicitud HTTP
 haciendo falta un **tiempo límite por llamada** y **menos intentos**: sin eso, una sola llamada
 colgada consume el tope de 90 s. Ese cambio es de Sebastián, en `obtener_llm`.
 
+## Actualización 2026-11-29: tiempo máximo por llamada (#121 y router)
+
+**Qué significa `max_retries`.** En `langchain-google-genai` 4.4.2, `max_retries=N` se convierte
+en `HttpRetryOptions(attempts=N)`, y `attempts` **cuenta el primer intento**. Se midió contra un
+servidor local que acepta la conexión y nunca responde, sin Gemini:
+
+| Configuración | Hasta fallar | Intentos |
+|---|---|---|
+| `timeout=2`, `max_retries=1` | 2,0 s | 1 (sin reintento) |
+| `timeout=2`, `max_retries=2` | 5,8 s | 2 (≈1,8 s de espera entre los dos) |
+| por defecto (sin timeout, 6) | sigue colgado a los 12 s | — |
+
+**Configuración actual** (reemplaza la tabla de arriba para estas piezas):
+
+| Pieza | Intentos del principal | Tiempo por intento | Respaldo | Peor caso de la pieza |
+|---|---|---|---|---|
+| Router (`TIMEOUT_ROUTER_SEG`) | 2 (1 reintento) | 10 s | 1 intento, 10 s | ≈ 32 s |
+| Un turno del ReAct (#121) | 1 (2 sin respaldo) | 20 s | 1 intento, 20 s | ≈ 40 s |
+| Juez (#121) | 1 (2 sin respaldo) | 20 s | 1 intento, 20 s | ≈ 40 s |
+| A2A | — | `TIMEOUT_A2A_SEG` = 20 s | «observar» + `fallback` | 20 s |
+
+**Frente a los 90 s de `TIEMPO_MAX_EJECUCION_SEG`:**
+- **Una falla aislada** del principal en cualquier pieza cabe. Suma a lo más un tiempo por intento,
+  más lo que tarde el respaldo, sobre los 31–52 s normales.
+- **Principal caído toda la ejecución:** no cabe. El ReAct vuelve a probar el principal en cada
+  turno, y 4 o 5 turnos más el juez suman más de 100 s extra. Lo corta el tope global, con
+  `hora_limite`: queda en `error`, sin veredicto y sin registrar.
+- **Para que también cupiera** falta el «cortocircuito» propuesto arriba: después de la primera
+  falla del principal, seguir con el respaldo (Matías, observación del #121).
+
 ## Cómo repetir la medición
 
 1. Levantar el Postgres temporal y el verificador como en el README.

@@ -90,13 +90,18 @@ class ErrorDeEjecucion(Exception):
 
     `ruta`: la que el router alcanzó a elegir (None si falló antes). `del_modelo`: True si la falla
     es del modelo (Gemini), según el mensaje traducido por errores.traducir_error.
+    `etapa`: "router" si no respondió ningún modelo del router (router.RouterSinRespuesta); entonces
+    `modelos` dice cuáles se probaron ("principal", "respaldo").
     """
 
-    def __init__(self, mensaje: str, id_ejecucion: str, *, ruta: str | None = None, del_modelo: bool = False):
+    def __init__(self, mensaje: str, id_ejecucion: str, *, ruta: str | None = None, del_modelo: bool = False,
+                 etapa: str | None = None, modelos: list[str] | None = None):
         super().__init__(mensaje)
         self.id_ejecucion = id_ejecucion
         self.ruta = ruta
         self.del_modelo = del_modelo
+        self.etapa = etapa
+        self.modelos = list(modelos or [])
 
 
 # ---------------------------------------------------------------------------
@@ -553,12 +558,19 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
     except router.MensajeInvalido:
         raise
     except Exception as error:
-        mensaje = traducir_error(error)
+        del_router = isinstance(error, router.RouterSinRespuesta)
+        # Del router se traduce el error del último modelo (timeout, 503, cuota...), no el envoltorio.
+        mensaje = traducir_error(error.original if del_router else error)
         # Si el router alcanzó a elegir, la fila lleva esa ruta; "sin_ruta" es solo para fallas previas.
         ruta = _ruta_alcanzada(grafo, configuracion)
         _REGISTRO.error("ejecución %s · ruta=%s · falló sin salida: %s", id_ejecucion, ruta or "sin_ruta", mensaje)
         _registrar_ejecucion(fila({"ruta": ruta, "estado_final": "error"}))
-        raise ErrorDeEjecucion(mensaje, id_ejecucion, ruta=ruta, del_modelo=mensaje in _MENSAJES_DEL_MODELO) from None
+        raise ErrorDeEjecucion(
+            mensaje, id_ejecucion, ruta=ruta,
+            # Si no respondió ningún modelo del router, la falla es del modelo aunque sea un timeout.
+            del_modelo=del_router or mensaje in _MENSAJES_DEL_MODELO,
+            etapa="router" if del_router else None, modelos=error.modelos if del_router else None,
+        ) from None
     finally:
         with _CANDADO_ADJUNTOS:
             _ADJUNTOS.pop(id_ejecucion, None)

@@ -33,6 +33,27 @@ def obtener_llm():
     return ChatGoogleGenerativeAI(model=modelo, temperature=TEMPERATURA)
 
 
+def limitar_llamadas(llm, *, segundos: float, intentos: int):
+    """Fija el tiempo máximo por llamada y cuántas veces se intenta, y devuelve el mismo modelo.
+
+    Por defecto ChatGoogleGenerativeAI no tiene timeout e intenta 6 veces: si Gemini se cuelga,
+    la llamada no vuelve y el tope global de /chat corta antes de que entre el respaldo.
+    Ojo: en langchain-google-genai 4.x `max_retries` es la cantidad de INTENTOS, contando el
+    primero (pasa a HttpRetryOptions(attempts=N)): `intentos=1` es sin reintento y `intentos=2`
+    es 1 reintento (con ~1-2 s de espera entre los dos). El timeout vale para cada intento.
+    LangChain lee estos campos en cada solicitud, también después de with_structured_output.
+    Si el objeto no los tiene (un modelo de prueba), no se toca.
+    Es lo mismo que hace `_limitar_llamadas` del ReAct (#121), con el tiempo y los intentos como
+    parámetros (Alex, router: c2tf/alex-timeout-router).
+    """
+    campos = getattr(type(llm), "model_fields", {})
+    if "timeout" in campos:
+        llm.timeout = segundos
+    if "max_retries" in campos:
+        llm.max_retries = intentos
+    return llm
+
+
 def obtener_llm_con_respaldo(herramientas: list | None = None):
     """Devuelve el modelo principal con MODELO_RESPALDO como respaldo ante una falla.
 

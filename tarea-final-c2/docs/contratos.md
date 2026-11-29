@@ -26,6 +26,17 @@ un índice de dónde quedó cada uno. Lo que todavía no está implementado va m
 
 - Si la salida del LLM no es una ruta válida, se usa `fuera_de_alcance` (nunca se inventa una ruta).
 - Una falla del proveedor no se disfraza de `fuera_de_alcance`: se propaga como error.
+- **Tiempo máximo y respaldo** (`c2tf/alex-timeout-router`):
+  - Cada llamada a Gemini tiene como máximo `TIMEOUT_ROUTER_SEG` segundos (10 por defecto).
+  - El principal tiene 2 intentos (1 reintento). Si sigue fallando, entra `MODELO_RESPALDO`, con 1 intento.
+  - Peor caso del router: 10 + ~2 de espera + 10 + 10 ≈ **32 s** dentro de los 90 s de `TIEMPO_MAX_EJECUCION_SEG`.
+  - Se aplica con `src/comun/modelos.limitar_llamadas`. En `langchain-google-genai` 4.x, `max_retries`
+    es la cantidad de **intentos**, contando el primero: `max_retries=1` es sin reintento.
+- Si no responde ningún modelo, `clasificar` lanza `RouterSinRespuesta`:
+  - es un `RuntimeError` con el texto del error original, que queda en `.original`;
+  - `.modelos` lista los que se probaron.
+  - `GET /registro/{id}` responde `estado = "error"` con un `detail` propio (tabla de §2).
+  - En modo síncrono, la respuesta es 502 con el error traducido, como antes.
 - El largo de `texto` (1 a 4000) se revisa **antes** de llamar al modelo (§2, error 422).
 
 ---
@@ -140,6 +151,7 @@ su turno, dentro del mismo tope.
 | Falla de una herramienta | `herramientas_con_error` (observación con `status="error"`) | «No se pudo completar la revisión: la herramienta consultar_fondo falló (motivo). El gasto no fue registrado.» |
 | El modelo cerró sin veredicto | `error` sin veredicto y sin lo anterior | «No se pudo completar la revisión: el modelo terminó sin emitir un veredicto. El gasto no fue registrado.» |
 | Falla del modelo | `ErrorDeEjecucion` con un mensaje de Gemini (clave, cuota, permiso, modelo, no disponible) | En `revisar_gasto`: «No se pudo completar la revisión: el modelo no respondió. <mensaje>. El gasto no fue registrado.» Antes de elegir ruta: «No se pudo completar la solicitud: el modelo no respondió. <mensaje>.» |
+| Falla del router | `ErrorDeEjecucion` con `etapa="router"` (`RouterSinRespuesta`: ningún modelo respondió en `TIMEOUT_ROUTER_SEG`, §1) | «No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque ni el modelo principal ni el de respaldo respondieron. <mensaje>. No se ejecutó ningún flujo ni se registró ningún gasto.» Sin respaldo: «…porque el modelo principal no respondió y no hay MODELO_RESPALDO…». La fila de `ejecuciones` va con `ruta = "sin_ruta"` (§7). |
 | Falla de otro servicio | `ErrorDeEjecucion` con otro mensaje (Postgres, tiempo agotado, sin conexión) | En `revisar_gasto`: «No se pudo completar la revisión: <mensaje>. No se entregó ningún veredicto.» |
 | Tope global | «La ejecución superó el tiempo máximo de N s…» | «La ejecución superó el tiempo máximo de N s y se dio por terminada sin resultado. No se entrega ningún veredicto; vuelve a intentarlo.» |
 | Flujo no implementado | «Flujo X todavía no implementado» | «No se pudo completar: el flujo X todavía no está implementado.» |
@@ -334,6 +346,10 @@ Reglas:
   esa ruta. **Abierto: pendiente de Sebastián.** El `CHECK` de `ruta` todavía no admite
   `"sin_ruta"`, así que esa fila se rechaza y queda solo la línea del log. Hay que agregarlo al
   `CHECK` (y un `ALTER TABLE` si la tabla ya existe en Heroku).
+  - Comprobado el 2026-11-29 con Postgres real: la inserción falla con `ejecuciones_ruta_check`.
+    Pasa con cada falla del router (§1) y con cada tope global alcanzado antes de que el router elija.
+  - En esos casos `GET /registro/{id}` responde solo desde la memoria del proceso. Después de un
+    reinicio, o desde otro dyno, da 404.
 
 *(`sin_ruta`, el orden de estados y el flujo no implementado estaban en §11.1.)*
 
@@ -420,6 +436,7 @@ Nombres, para qué sirven y valores de ejemplo: ver `.env.example`. Las lee `src
   - `EMBEDDING_MODEL` y `REDIS_PREFIJO`, que pide el RAG de c1;
   - `MOSTRAR_TRAZAS`, para las trazas del ReAct;
   - `NIVEL_RAZONAMIENTO`, para el router y el verificador;
+  - `TIMEOUT_ROUTER_SEG`, el tiempo máximo por llamada del router a Gemini (10 s por defecto, §1);
   - `TIEMPO_MAX_EJECUCION_SEG` y `MAX_EJECUCIONES_SIMULTANEAS`, para `/chat` (§2);
   - `NEO4J_DATABASE`, el nombre de la base en Aura.
 - Las variables `*_REMOTO` y `REMOTO_*` de `.env.example` no las lee el código de las apps: son para
