@@ -16,7 +16,7 @@ por los nombres de las apps.
 | `MODELO_PRINCIPAL` | `gemini-3.5-flash-lite` |
 | `NIVEL_RAZONAMIENTO` | `minimal` (router y verificador) |
 | `TOKEN_A2A` | Token del canal A2A *(secreto)*. **Debe ser IGUAL en las dos apps**: si no, cada encargo da 401 |
-| `URL_VERIFICADOR` | URL pública del **verificador**, sin barra final, en las dos apps: el principal delega ahí y el verificador la publica en su ficha |
+| `URL_VERIFICADOR` | URL pública del **verificador**, sin barra final, en las dos apps: el principal delega ahí y el verificador la publica en su ficha. **Ojo: `URL_`, no `URI_`** (la de Neo4j sí es `NEO4J_URI`). El código lee solo `URL_VERIFICADOR`: con otro nombre, la ficha publica `http://127.0.0.1:8001` |
 | `WEB_CONCURRENCY` | **`1`**. uvicorn la usa como número de workers, y el buildpack de Python puede ponerle otro valor |
 
 ### Solo el principal
@@ -67,6 +67,21 @@ ubícala entre «chat · <id> · aceptado» y «ejecución <id> · ruta=…».
 heroku config -a <app-principal> --json | python3 -c "import json,sys; print('\n'.join(sorted(json.load(sys.stdin))))"
 heroku config -a <app-verificador> --json | python3 -c "import json,sys; print('\n'.join(sorted(json.load(sys.stdin))))"
 
+# Nombres mal escritos o que faltan (solo imprime nombres, nunca valores):
+revisar_nombres() {  # $1 = principal | verificador, $2 = app
+  heroku config -a "$2" --json | python3 -c "
+import json, sys
+nombres = set(json.load(sys.stdin))
+comunes = {'APP_BASE', 'APP_MODULE', 'GOOGLE_API_KEY', 'MODELO_PRINCIPAL', 'NIVEL_RAZONAMIENTO', 'TOKEN_A2A', 'URL_VERIFICADOR', 'WEB_CONCURRENCY'}
+solo_principal = {'API_KEY_SERVICIO', 'MODELO_RESPALDO', 'EMBEDDING_MODEL', 'DATABASE_URL', 'REDIS_URL', 'REDIS_PREFIJO', 'NEO4J_URI', 'NEO4J_USER', 'NEO4J_PASSWORD', 'NEO4J_DATABASE', 'MAX_PASOS_REACT', 'TIMEOUT_ROUTER_SEG', 'TIMEOUT_A2A_SEG', 'TIEMPO_MAX_EJECUCION_SEG', 'MAX_EJECUCIONES_SIMULTANEAS', 'FORZAR_FALLO_A2A', 'MOSTRAR_TRAZAS', 'PYTHONUNBUFFERED'}
+esperados = comunes | (solo_principal if sys.argv[1] == 'principal' else set())
+print(sys.argv[1], '· faltan:', sorted(esperados - nombres) or '-', '· otros (¿mal escritos?):', sorted(nombres - comunes - solo_principal) or '-')" "$1"
+}
+revisar_nombres principal <app-principal>
+revisar_nombres verificador <app-verificador>
+#   esperado: «faltan: -». En «otros» pueden salir, y están bien: HEROKU_*, CONSULTA_FONDOS_HABILITADA
+#   (si se hizo el paso 0 del #119). Un URI_VERIFICADOR ahí es el error de tipeo de URL_VERIFICADOR.
+
 # TOKEN_A2A igual en las dos apps: deben salir dos huellas iguales (no muestra el token):
 heroku config:get TOKEN_A2A -a <app-principal> | sha256sum
 heroku config:get TOKEN_A2A -a <app-verificador> | sha256sum
@@ -90,23 +105,38 @@ curl -s -o /dev/null -w "health: %{http_code}\n" "$URL/health"                  
 curl -s -o /dev/null -w "sin clave: %{http_code}\n" -X POST "$URL/chat" \
      -H "Content-Type: application/json" -d '{"texto":"hola"}'                          # 401
 
+# Migración del CHECK (#123), SIN psql: corre sola la primera vez que un proceso toca la tabla
+# ejecuciones (un /chat o un GET /registro) y deja UNA línea en el log:
+#   «ejecuciones · CHECK de ruta actualizado: admite consulta_politica, revisar_gasto, fuera_de_alcance, sin_ruta»
+# Si ya estaba migrada no escribe nada, así que hazlo justo después del primer deploy con #123 y ANTES del /chat de abajo:
+#   1) en otra terminal:  heroku logs -a <app-principal> --tail | grep --line-buffered "CHECK de ruta"
+#   2) disparar la migración sin Gemini (un id que no existe responde 404):
+curl -s -o /dev/null -w "registro inexistente: %{http_code}\n" \
+     "$URL/registro/00000000-0000-0000-0000-000000000000" -H "X-API-Key: $CLAVE"         # 404
+#   Si la línea no sale: ya la hizo otro proceso antes (buscar en el historial, hasta 1500 líneas)…
+heroku logs -a <app-principal> -n 1500 | grep "CHECK de ruta"
+#   …o el código desplegado no trae #123 (ver el commit con: heroku releases -a <app-principal>).
+#   Confirmación final, opcional, con psql:
+heroku pg:psql -a <app-principal> -c "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'ejecuciones'::regclass AND contype = 'c';"
+#   esperado: ejecuciones_ruta_check con 'sin_ruta' en la lista
+heroku pg:psql -a <app-principal> -c "SELECT ruta, count(*) FROM ejecuciones GROUP BY ruta;"   # mismas filas que antes
+
 ID=$(curl -s -X POST "$URL/chat" -H "X-API-Key: $CLAVE" -H "Content-Type: application/json" \
      -d '{"texto":"¿Cuál es el plazo para rendir un gasto?"}' \
      | python3 -c "import json,sys; print(json.load(sys.stdin)['id_ejecucion'])")       # 202
 echo "id_ejecucion: $ID"
 sleep 10; curl -s "$URL/registro/$ID" -H "X-API-Key: $CLAVE" | python3 -m json.tool    # estado ok, ruta consulta_politica
 
-# Migración del CHECK (#123): corre sola en el primer /chat o GET /registro después del deploy.
-heroku logs -a <app-principal> -n 1500 | grep "CHECK de ruta"        # solo la primera vez
-heroku pg:psql -a <app-principal> -c "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'ejecuciones'::regclass AND contype = 'c';"
-#   esperado: ejecuciones_ruta_check con 'sin_ruta' en la lista
-heroku pg:psql -a <app-principal> -c "SELECT ruta, count(*) FROM ejecuciones GROUP BY ruta;"   # mismas filas que antes
 
 # Verificador: health público y encargo sin token → 401.
 URLV=$(heroku info -a <app-verificador> -s | sed -n 's/^web_url=//p' | sed 's:/$::')
 curl -s -o /dev/null -w "verificador health: %{http_code}\n" "$URLV/health"           # 200
 curl -s -o /dev/null -w "A2A sin token: %{http_code}\n" -X POST "$URLV/" \
      -H "Content-Type: application/json" -d '{}'                                        # 401
+# La ficha publica la URL del verificador (y no 127.0.0.1): imprime True/False, sin la URL.
+curl -s "$URLV/.well-known/agent-card.json" | python3 -c "
+import json, sys; f = json.load(sys.stdin); u = (f.get('supportedInterfaces') or [{}])[0].get('url', '')
+print('ficha con la URL pública:', u.rstrip('/') == sys.argv[1])" "$URLV"              # True
 unset CLAVE
 ```
 

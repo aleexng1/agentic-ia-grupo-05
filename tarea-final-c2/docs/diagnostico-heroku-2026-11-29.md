@@ -20,6 +20,7 @@ verificador, **sin mostrar sus valores**. No hubo acceso a la Heroku CLI. Gemini
 | MCP (`consultar_fondo`) | ✅ | aparece en las herramientas de `revisar_gasto`; necesita el arreglo de #118 |
 | ReAct + juez | ✅ | 4 pasos, veredicto «aprobar» P01 / CTA-5100, el esperado de V-01 en el golden set |
 | Verificador `/health`, ficha | ✅ / ⚠️ | 200 los dos, pero **la ficha publica `http://127.0.0.1:8001`**: falta `URL_VERIFICADOR` en la app del verificador |
+| ↳ *Actualización, misma tarde* | ✅ | La ficha ya publica la URL pública del verificador (comprobado con el chequeo de [despliegue.md](despliegue.md) §3). El punto 3 de la lista quedó resuelto |
 | Verificador sin token / token incorrecto | ✅ | 401 en los dos casos |
 
 ## Versión desplegada
