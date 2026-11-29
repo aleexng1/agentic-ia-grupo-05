@@ -172,7 +172,8 @@ de Alex (§11) quedaron integrados el 2026-11-26 en §2, §5, §7 y §8; §11 di
 
 ## Pendientes que dependen de otros (escritos el 2026-11-24; estado al 2026-11-26)
 
-Siguen abiertos solo `sin_ruta` y el `DATABASE_URL` local (los dos de Sebastián, en el #100). Los
+Sigue abierto solo el `DATABASE_URL` local (de Sebastián, en el #100). `sin_ruta` en el `CHECK` lo
+resolví yo en su archivo (`c2tf/alex-check-sin-ruta`; revisar: Sebastián). Los
 demás se resolvieron; se dejan tachados para que se vea de dónde salió cada cambio.
 
 - ~~**Matías:** el ReAct registra su veredicto (`registro_veredictos`) antes de que el grafo aplique
