@@ -149,13 +149,102 @@ def test_si_responde_el_respaldo_el_turno_es_fallback(revisar_gasto, monkeypatch
     caido, respaldo = LLMCaido(), LLMFalso(pasos)
     monkeypatch.setattr(revisar_gasto, "obtener_llm", lambda: caido)
     monkeypatch.setattr(revisar_gasto, "_obtener_respaldo", lambda: respaldo)
+    llamadas_juez = []
+
+    def juez_espia(*argumentos):
+        llamadas_juez.append(argumentos)
+        return {"valido": True, "razon": "ok", "evaluado": True, "uso_respaldo": True}
+
+    monkeypatch.setattr(revisar_gasto, "juzgar_con_validacion", juez_espia)
     agente = revisar_gasto.construir_agente()
 
     resultado = revisar_gasto.revisar_caso(agente, turno["mensaje"], "hilo-respaldo", turno["gasto"])
 
     assert resultado["estado_final"] == "fallback"
     assert resultado["veredicto"]["decision"] == "aprobar", "el respaldo trabaja igual, no inventa"
-    assert caido.llamadas == 2 and respaldo.llamadas == 2
+    # Respaldo «pegajoso»: el principal falla UNA vez; las vueltas siguientes van directo al respaldo.
+    assert caido.llamadas == 1 and respaldo.llamadas == 2
+    # Y el juez también recibe solo_respaldo=True (5.º argumento).
+    assert len(llamadas_juez) == 1 and llamadas_juez[0][4] is True
+
+
+def test_sin_falla_del_principal_no_se_salta_nada(revisar_gasto, monkeypatch):  # noqa: F811
+    turno, pasos = _guion_aprobar_gs01()
+    principal, respaldo = LLMFalso(pasos), LLMFalso([])
+    monkeypatch.setattr(revisar_gasto, "obtener_llm", lambda: principal)
+    monkeypatch.setattr(revisar_gasto, "_obtener_respaldo", lambda: respaldo)
+    llamadas_juez = []
+    monkeypatch.setattr(
+        revisar_gasto,
+        "juzgar_con_validacion",
+        lambda *a: llamadas_juez.append(a) or {"valido": True, "razon": "ok", "evaluado": True},
+    )
+    agente = revisar_gasto.construir_agente()
+
+    resultado = revisar_gasto.revisar_caso(agente, turno["mensaje"], "hilo-sin-falla", turno["gasto"])
+
+    assert resultado["estado_final"] == "ok"
+    assert principal.llamadas == 2 and respaldo.llamadas == 0
+    assert llamadas_juez[0][4] is False
+
+
+def test_el_respaldo_pegajoso_no_pasa_al_turno_siguiente(revisar_gasto, monkeypatch):  # noqa: F811
+    """La marca es por turno (una ejecución de /chat): el turno nuevo vuelve a probar el principal."""
+    turno, pasos = _guion_aprobar_gs01()
+    _, pasos_2 = _guion_aprobar_gs01()
+
+    class CaeUnaVez(LLMFalso):
+        def invoke(self, mensajes):
+            if self.llamadas == 0:
+                self.llamadas += 1
+                raise RuntimeError("504 DEADLINE_EXCEEDED")
+            return super().invoke(mensajes)
+
+    principal, respaldo = CaeUnaVez(pasos_2), LLMFalso(pasos)
+    monkeypatch.setattr(revisar_gasto, "obtener_llm", lambda: principal)
+    monkeypatch.setattr(revisar_gasto, "_obtener_respaldo", lambda: respaldo)
+    agente = revisar_gasto.construir_agente()
+
+    primero = revisar_gasto.revisar_caso(agente, turno["mensaje"], "hilo-dos-turnos", turno["gasto"])
+    segundo = revisar_gasto.revisar_caso(agente, "Revísalo de nuevo.", "hilo-dos-turnos", turno["gasto"])
+
+    assert primero["estado_final"] == "fallback" and respaldo.llamadas == 2
+    assert segundo["estado_final"] == "ok", "el turno nuevo usa el principal otra vez"
+    assert principal.llamadas == 3  # 1 falla en el primer turno + 2 respuestas en el segundo
+
+
+def test_juez_con_solo_respaldo_no_llama_al_principal(monkeypatch):
+    usados = []
+
+    class Estructurado:
+        def __init__(self, nombre):
+            self.nombre = nombre
+
+        def invoke(self, _mensajes):
+            usados.append(self.nombre)
+            return {"valido": True, "razon": "Coincide con la validación."}
+
+    class Modelo:
+        def __init__(self, nombre):
+            self.nombre = nombre
+
+        def with_structured_output(self, *_a, **_k):
+            return Estructurado(self.nombre)
+
+    monkeypatch.setattr(juez, "_modelos_juez", lambda: [lambda: Modelo("principal"), lambda: Modelo("respaldo")])
+
+    resultado = juez.juzgar_con_validacion({}, {}, {}, {}, True)
+    assert usados == ["respaldo"] and resultado["uso_respaldo"] is True
+
+    usados.clear()
+    assert juez.juzgar_con_validacion({}, {}, {}, {})["uso_respaldo"] is False
+    assert usados == ["principal"]
+
+    # Sin respaldo configurado, solo_respaldo no deja al juez sin modelo.
+    usados.clear()
+    monkeypatch.setattr(juez, "_modelos_juez", lambda: [lambda: Modelo("principal")])
+    assert juez.juzgar_con_validacion({}, {}, {}, {}, True)["evaluado"] is True
+    assert usados == ["principal"]
 
 
 def test_si_fallan_los_dos_modelos_el_error_sube(revisar_gasto, monkeypatch):  # noqa: F811

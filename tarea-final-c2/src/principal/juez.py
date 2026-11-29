@@ -263,8 +263,12 @@ def _juzgar(
     clasificacion: Clasificacion,
     veredicto: Veredicto,
     validacion: Validacion | None,
+    solo_respaldo: bool = False,
 ) -> dict:
     """Implementación única; evaluado diferencia fallo técnico de dictamen.
+
+    Con solo_respaldo=True (el principal ya falló en el ReAct de este turno) se salta el
+    principal y se usa directo el respaldo, si existe (respaldo «pegajoso»).
 
     C2: prueba el modelo principal y, si falla, MODELO_RESPALDO (cada uno con su salida
     estructurada, porque with_structured_output no se aplica sobre with_fallbacks). Si
@@ -276,7 +280,9 @@ def _juzgar(
             gasto, clasificacion, veredicto, validacion
         )),
     ]
-    for indice, obtener in enumerate(_modelos_juez()):
+    constructores = _modelos_juez()
+    inicio = 1 if solo_respaldo and len(constructores) > 1 else 0
+    for indice, obtener in enumerate(constructores[inicio:], start=inicio):
         try:
             juez = obtener().with_structured_output(_ResultadoJuez, method="json_schema")
             resultado = juez.invoke(mensajes)
@@ -326,6 +332,10 @@ def juzgar_con_validacion(
     clasificacion: Clasificacion,
     validacion: Validacion,
     veredicto: Veredicto,
+    solo_respaldo: bool = False,
 ) -> dict:
-    """Juzga una sola vez incluyendo el resultado determinista como evidencia."""
-    return _juzgar(gasto, clasificacion, veredicto, validacion)
+    """Juzga una sola vez incluyendo el resultado determinista como evidencia.
+
+    solo_respaldo=True: el principal ya falló en el ReAct, así que el juez va directo al respaldo.
+    """
+    return _juzgar(gasto, clasificacion, veredicto, validacion, solo_respaldo)
