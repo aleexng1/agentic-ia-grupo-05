@@ -37,10 +37,28 @@ por los nombres de las apps.
 | `TIEMPO_MAX_EJECUCION_SEG` | Tope global de una ejecución de `/chat` | `90` |
 | `MAX_EJECUCIONES_SIMULTANEAS` | Ejecuciones a la vez en el proceso | `4` |
 | `FORZAR_FALLO_A2A` | Solo para la evidencia de fallo controlado | `0` |
-| `MOSTRAR_TRAZAS` | Traza del ReAct en `heroku logs` (`1` solo mientras se captura evidencia) | `0` |
+| `MOSTRAR_TRAZAS` | Traza paso a paso del ReAct en `heroku logs` (ver abajo) | `1` |
+| `PYTHONUNBUFFERED` | Que las trazas (`print`) salgan en orden con el log, sin esperar el búfer | `1` |
 
 **Un solo proceso web en el principal:** 1 dyno `web`, sin `--workers` y con `WEB_CONCURRENCY=1`.
 El estado `en_proceso` de `/chat` vive en la memoria del proceso (contratos §2).
+
+**`MOSTRAR_TRAZAS=1` en el principal.** Sirve para dos evidencias:
+- **la del despliegue:** se ve en `heroku logs` qué flujo corrió (`llm`, `observacion`, `juez`, `registro`…);
+- **la del MCP:** se ve la observación de `consultar_fondo`.
+
+Es seguro, según lo revisado el 2026-11-29 (código y una corrida local con la boleta 01, el A2A y el juez):
+- Las trazas solo las imprime el ReAct (y el juez dentro de él). El router, el MCP y el verificador
+  escriben su log normal, con o sin esta variable.
+- **No salen claves, conexiones, URLs ni la imagen.** La imagen nunca entra al ReAct: el A2A ocurre
+  en `grafo.py` y al ReAct solo llega la respuesta del verificador.
+- RAG y GraphRAG ya entregan mensajes de error fijos.
+- Además, `registrar_traza` pasa todo por `ocultar_secretos`.
+- Lo que sí sale son los datos del caso: el gasto, el texto de la política, el saldo del fondo y el
+  veredicto. Son ficticios.
+
+Las trazas no llevan `id_ejecucion`. Para capturar evidencia, corre **una ejecución a la vez** y
+ubícala entre «chat · <id> · aceptado» y «ejecución <id> · ruta=…».
 
 ## 2. Revisar sin mostrar valores
 
@@ -54,7 +72,7 @@ heroku config:get TOKEN_A2A -a <app-principal> | sha256sum
 heroku config:get TOKEN_A2A -a <app-verificador> | sha256sum
 
 # Valores NO secretos, para confirmarlos:
-for v in MAX_PASOS_REACT TIMEOUT_ROUTER_SEG TIEMPO_MAX_EJECUCION_SEG WEB_CONCURRENCY FORZAR_FALLO_A2A; do
+for v in MAX_PASOS_REACT TIMEOUT_ROUTER_SEG TIEMPO_MAX_EJECUCION_SEG WEB_CONCURRENCY FORZAR_FALLO_A2A MOSTRAR_TRAZAS PYTHONUNBUFFERED; do
   echo "$v=$(heroku config:get $v -a <app-principal>)"; done
 
 # Un solo dyno web (esperado: una línea web.1) y un solo worker de uvicorn:
