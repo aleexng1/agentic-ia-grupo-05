@@ -124,6 +124,33 @@ con `"estado": "error"` y su `detail`.
 - en modo síncrono, si termina después del tope, responde `estado_final = "error"`;
 - el ReAct recibe la hora límite (`hora_limite`, §8) para no registrar un veredicto pasado el tope.
 
+**Tiempo por llamada a Gemini, reintentos y peor caso** (#121 y #122; medición en `docs/medicion-tiempos.md`):
+
+- **Cómo se cuentan los intentos:**
+  - En `langchain-google-genai` 4.x, `max_retries` es la cantidad de **intentos totales**, contando el
+    primero: `max_retries=1` no reintenta y `max_retries=2` reintenta una vez, con ~1–2 s de espera.
+  - El tiempo máximo vale para cada intento.
+  - Se fija con `src/comun/modelos.limitar_llamadas` (router) y `_limitar_llamadas` (ReAct).
+
+| Pieza | Principal | Respaldo (`MODELO_RESPALDO`) | Sin respaldo | Peor caso de la pieza |
+|---|---|---|---|---|
+| Router | 2 intentos de hasta `TIMEOUT_ROUTER_SEG` (10 s): **1 reintento real** | 1 intento, 10 s | 2 intentos | ≈ 32 s |
+| Cada turno del ReAct | **1 intento** de hasta 20 s: **sin reintento**, el respaldo hace de reintento | 1 intento, 20 s | 2 intentos | ≈ 40 s por turno |
+| Juez | 1 intento, 20 s (igual que el ReAct) | 1 intento, 20 s | 2 intentos | ≈ 40 s |
+| A2A (verificador) | — | — | — | `TIMEOUT_A2A_SEG` (20 s); si vence, «observar» + `fallback` |
+
+| Escenario | Qué pasa | Qué lo corta | Resultado |
+|---|---|---|---|
+| Sin fallas | 7–12 s en las corridas recientes (Heroku `31d95d09`: 6,8 s; local `a078d302`: 11,4 s). Hasta 31–52 s en la medición del 2026-11-25 | — | `ok` |
+| Un 504 o cuelgue **aislado** del principal | Suma un intento perdido: ≤ 20 s en el ReAct o el juez y ≤ 12 s en el router, más lo que tarde el reintento o el respaldo | El tiempo máximo por llamada | Cabe en 90 s: `fallback` si respondió el respaldo, `ok` si respondió el reintento del router |
+| El principal **caído toda la ejecución** (cada llamada se cuelga) | Router ≈ 22 s hasta que responde el respaldo. Cada turno del ReAct vuelve a probar el principal: +20 s por turno, 4–5 turnos, más el juez: más de 100 s extra | `TIEMPO_MAX_EJECUCION_SEG` (90 s) y `hora_limite` | `error` sin veredicto y sin registrar (`detail` de tope global o de hora límite) |
+| **Los dos modelos** caídos | El router agota sus 3 intentos | El tiempo máximo del router (≈ 32 s) | `error` con el `detail` «el router no pudo clasificar el mensaje…» (tabla de abajo) |
+| Fallas **rápidas** (503 o 429 en ~1 s) | Cada intento falla en ~1 s y entra el respaldo | — | Cabe en 90 s |
+
+Para que la caída total del principal también cupiera, falta el «cortocircuito»: después de la
+primera falla del principal en la ejecución, seguir con el respaldo. Es una propuesta para
+Matías (observación del #121, #100).
+
 Hasta `MAX_EJECUCIONES_SIMULTANEAS` ejecuciones (4 por defecto) corren a la vez; las demás esperan
 su turno, dentro del mismo tope.
 
@@ -358,7 +385,7 @@ Reglas:
     - No borra ni modifica filas, porque el `CHECK` nuevo admite todo lo que admitía el viejo.
     - Es idempotente: si ya está al día, no hace nada. Un candado de Postgres
       (`pg_advisory_xact_lock`) evita que dos procesos migren a la vez.
-  - Cómo comprobarla en Heroku: `docs/despliegue.md`.
+  - Cómo comprobarla en Heroku: [`docs/despliegue.md`](despliegue.md), sección 3.
 
 *(`sin_ruta`, el orden de estados y el flujo no implementado estaban en §11.1.)*
 
