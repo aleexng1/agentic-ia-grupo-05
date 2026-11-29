@@ -41,6 +41,7 @@ por los nombres de las apps.
 | `N8N_WEBHOOK_URL` | Base del agente de Tesorería en n8n (`https://<n8n>/webhook/c2tf-tesoreria`), ampliación n8n (contratos §12) | *(la de la instancia)* |
 | `TOKEN_A2A_N8N` | Token Bearer del canal con n8n. **Distinto de `TOKEN_A2A`** e igual al de la credencial `c2tf-tesoreria-token` de n8n | *(secreto)* |
 | `TIMEOUT_N8N_SEG` | Espera máxima a n8n | `15` |
+| `CONSULTA_FONDOS_HABILITADA` | Consulta GraphRAG de fondos (FR-020). **Solo después de migrar Neo4j a v2** (§4) | `true` |
 | `PYTHONUNBUFFERED` | Que las trazas (`print`) salgan en orden con el log, sin esperar el búfer | `1` |
 
 **Un solo proceso web en el principal:** 1 dyno `web`, sin `--workers` y con `WEB_CONCURRENCY=1`.
@@ -83,21 +84,21 @@ revisar_nombres() {  # $1 = principal | verificador, $2 = app
 import json, sys
 nombres = set(json.load(sys.stdin))
 comunes = {'APP_BASE', 'APP_MODULE', 'GOOGLE_API_KEY', 'MODELO_PRINCIPAL', 'NIVEL_RAZONAMIENTO', 'TOKEN_A2A', 'URL_VERIFICADOR', 'WEB_CONCURRENCY'}
-solo_principal = {'API_KEY_SERVICIO', 'MODELO_RESPALDO', 'EMBEDDING_MODEL', 'DATABASE_URL', 'REDIS_URL', 'REDIS_PREFIJO', 'NEO4J_URI', 'NEO4J_USER', 'NEO4J_PASSWORD', 'NEO4J_DATABASE', 'MAX_PASOS_REACT', 'TIMEOUT_ROUTER_SEG', 'TIMEOUT_A2A_SEG', 'TIEMPO_MAX_EJECUCION_SEG', 'MAX_EJECUCIONES_SIMULTANEAS', 'FORZAR_FALLO_A2A', 'MOSTRAR_TRAZAS', 'PYTHONUNBUFFERED', 'N8N_WEBHOOK_URL', 'TOKEN_A2A_N8N', 'TIMEOUT_N8N_SEG'}
+solo_principal = {'API_KEY_SERVICIO', 'MODELO_RESPALDO', 'EMBEDDING_MODEL', 'DATABASE_URL', 'REDIS_URL', 'REDIS_PREFIJO', 'NEO4J_URI', 'NEO4J_USER', 'NEO4J_PASSWORD', 'NEO4J_DATABASE', 'MAX_PASOS_REACT', 'TIMEOUT_ROUTER_SEG', 'TIMEOUT_A2A_SEG', 'TIEMPO_MAX_EJECUCION_SEG', 'MAX_EJECUCIONES_SIMULTANEAS', 'FORZAR_FALLO_A2A', 'MOSTRAR_TRAZAS', 'PYTHONUNBUFFERED', 'N8N_WEBHOOK_URL', 'TOKEN_A2A_N8N', 'TIMEOUT_N8N_SEG', 'CONSULTA_FONDOS_HABILITADA'}
 esperados = comunes | (solo_principal if sys.argv[1] == 'principal' else set())
 print(sys.argv[1], '· faltan:', sorted(esperados - nombres) or '-', '· otros (¿mal escritos?):', sorted(nombres - comunes - solo_principal) or '-')" "$1"
 }
 revisar_nombres principal <app-principal>
 revisar_nombres verificador <app-verificador>
-#   esperado: «faltan: -». En «otros» pueden salir, y están bien: HEROKU_*, CONSULTA_FONDOS_HABILITADA
-#   (si se hizo el paso 0 del #119). Un URI_VERIFICADOR ahí es el error de tipeo de URL_VERIFICADOR.
+#   esperado: «faltan: -». En «otros» pueden salir, y están bien: HEROKU_*.
+#   Un URI_VERIFICADOR ahí es el error de tipeo de URL_VERIFICADOR.
 
 # TOKEN_A2A igual en las dos apps: deben salir dos huellas iguales (no muestra el token):
 heroku config:get TOKEN_A2A -a <app-principal> | sha256sum
 heroku config:get TOKEN_A2A -a <app-verificador> | sha256sum
 
 # Valores NO secretos, para confirmarlos:
-for v in MAX_PASOS_REACT TIMEOUT_ROUTER_SEG TIEMPO_MAX_EJECUCION_SEG WEB_CONCURRENCY FORZAR_FALLO_A2A MOSTRAR_TRAZAS PYTHONUNBUFFERED TIMEOUT_N8N_SEG; do
+for v in MAX_PASOS_REACT TIMEOUT_ROUTER_SEG TIEMPO_MAX_EJECUCION_SEG WEB_CONCURRENCY FORZAR_FALLO_A2A MOSTRAR_TRAZAS PYTHONUNBUFFERED TIMEOUT_N8N_SEG CONSULTA_FONDOS_HABILITADA; do
   echo "$v=$(heroku config:get $v -a <app-principal>)"; done
 
 # Un solo dyno web (esperado: una línea web.1) y un solo worker de uvicorn:
@@ -152,22 +153,25 @@ unset CLAVE
 
 ## 4. Ventana del #119 (catálogo v2 + migración de Neo4j)
 
-El catálogo v2 y Neo4j v1 **no conviven**: con uno actualizado y el otro no, toda consulta
-GraphRAG (`tope_para`) falla con «resultado incompatible». Comprobado en el #119. Los pasos 1 a 3 van
-**seguidos, con Eduardo y Sebastián conectados a la vez**. Entre medio nadie despliega `main`, ni
-corre el evaluador, ni captura evidencia de GraphRAG.
+**El #119 ya está en `main`** (unido el 2026-11-29, merge `013d20e`), con `CONSULTA_FONDOS_HABILITADA`
+apagada. Heroku sigue en v30, así que producción no cambió.
+
+> ⚠️ **Hasta que termine el paso 1, nadie corre el GraphRAG de `main` contra Neo4j.**
+> El catálogo v2 (en `main`) y Neo4j v1 **no conviven**: toda consulta `tope_para` falla con «resultado
+> incompatible» (comprobado en el #119). Eso incluye `consulta_politica` con un tope por cargo, el
+> evaluador, las capturas de GraphRAG y **cualquier deploy de `main`**. Para trabajar en local sin
+> Neo4j, deja las `NEO4J_*` vacías.
+
+Lo que queda, **uno después del otro**:
 
 | Paso | Quién | Qué |
 |---|---|---|
-| 0 | Eduardo | `git merge main` en su rama. Recomendado: que `CONSULTA_FONDOS_HABILITADA` se lea del entorno (apagada si falta). Sacar el PR de borrador |
-| 1 | Alex | Unir el #119 a `main` con el flag apagado, al empezar la ventana |
-| 2 | Eduardo | Respaldo y `migrar --verificar-previa`, `--aplicar` y `--verificar-posterior` (`src/conocimiento/grafo/prototipo_fondos/MIGRACION.md`). Comprobar que `tope_para` vuelve a responder: Jefe de tienda P03:hotel → 325000 |
-| 3 | Sebastián | Desplegar `main` (sección 3 de esta página) y activar `CONSULTA_FONDOS_HABILITADA` (Config Var, si se hizo el paso 0) |
-| 4 | Eduardo | Capturar por `/chat` en Heroku, con su `id_ejecucion`, la pregunta de FR-020 y una consulta GraphRAG normal (`tope_para`) |
+| 1 | Eduardo | Migrar Neo4j a v2: respaldo, `migrar --verificar-previa`, `--aplicar` y `--verificar-posterior` (`src/conocimiento/grafo/prototipo_fondos/MIGRACION.md`), con el flag **apagado**: `migrar.py` se niega a escribir si está prendido. Comprobar que `tope_para` vuelve a responder (Jefe de tienda P03:hotel → 325000) y **avisar al grupo** |
+| 2 | Sebastián | Recién entonces, desplegar `main` (sección 3) con las Config Vars nuevas del principal: `N8N_WEBHOOK_URL`, `TOKEN_A2A_N8N` y `CONSULTA_FONDOS_HABILITADA=true`. Revisar en `heroku logs` la línea «CHECK de ruta actualizado», que ahora incluye `reposicion_fondo` |
+| 3 | Eduardo | Capturar por `/chat` en Heroku, con su `id_ejecucion`, la pregunta de FR-020 y una consulta GraphRAG normal (`tope_para`): `python evidencias/ampliacion-rag/capturar_consultas.py <URL>` (pide la clave sin mostrarla) |
 
-**Marcha atrás si falla el paso 2:**
+**Marcha atrás si falla el paso 1:**
 1. `migrar --revertir` deja Neo4j en v1.
-2. Revertir el merge del #119 en `main` (`git revert -m 1 <merge>`, por PR).
-3. Si alcanzó a desplegarse, volver a desplegar.
-
-Así el código y el grafo vuelven a coincidir.
+2. Antes de cualquier deploy, revertir el merge del #119 en `main` por PR (`git revert -m 1 013d20e`).
+   Así el código y el grafo vuelven a coincidir.
+3. Si ya se había desplegado, volver a desplegar.

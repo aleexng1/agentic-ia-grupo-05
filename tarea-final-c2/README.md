@@ -205,7 +205,7 @@ muestra las tres rutas por `/chat` en Heroku con sus ids:
 | Ampliación | Puntos | Estado |
 |---|---|---|
 | RAG documental | 0,5 | Funciona en Heroku (bloque a); evidencia propia **PENDIENTE (Eduardo)** |
-| GraphRAG | 1,0 | **PENDIENTE (Eduardo)**: catálogo de fondos y migración de Neo4j en el #119, sin unir |
+| GraphRAG | 1,0 | El #119 (fondos en GraphRAG) está en `main`; **PENDIENTE**: migrar Neo4j (Eduardo), desplegar (Sebastián) y la evidencia (Eduardo) |
 | MCP | 0,5 | Lista, con evidencia en Heroku |
 | n8n A2A (respaldo) | 1,0 | Lista en local contra el n8n del grupo; en Heroku **PENDIENTE (Sebastián)** |
 | Evaluación con golden set | 0,5 | Lista: 57/57 |
@@ -218,8 +218,10 @@ fuente: es la consulta del bloque a).
 - **PENDIENTE (Eduardo):** correrlo y dejar la evidencia en `evidencias/ampliacion-rag/`.
 
 **GraphRAG** (Neo4j: cargo → nivel → categoría → tope). **PENDIENTE (Eduardo):**
-- unir el #119, migrar Neo4j en una ventana acordada ([despliegue.md §4](docs/despliegue.md)) y capturar
-  la consulta por `/chat`;
+- el #119 ya está en `main`. Quedan, en orden: migrar Neo4j (Eduardo), desplegar con
+  `CONSULTA_FONDOS_HABILITADA=true` (Sebastián) y capturar la consulta por `/chat` (Eduardo)
+  ([despliegue.md §4](docs/despliegue.md));
+- **hasta que se migre, nadie corre el GraphRAG de `main` contra Neo4j**: el catálogo v2 no convive con Neo4j v1;
 - estado en [ampliacion-graphrag/README.md](evidencias/ampliacion-graphrag/README.md).
 
 **MCP.** `consultar_fondo` corre por un servidor MCP (stdio) dentro del principal.
@@ -384,6 +386,7 @@ apps no la lee.
 | `REDIS_PREFIJO` | Índice del grupo en Redis (`grupo05_v15`, solo lectura) | no | principal |
 | `NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD` | Neo4j del GraphRAG (credencial de lectura) | sí | principal |
 | `NEO4J_DATABASE` | Base de Neo4j (en Aura, el id de la instancia) | no | principal |
+| `CONSULTA_FONDOS_HABILITADA` | `1`/`true` prende la consulta GraphRAG de fondos (FR-020); apagada si falta. Solo después de migrar Neo4j | no | principal |
 | `N8N_WEBHOOK_URL` | Base del agente de Tesorería en n8n (`…/webhook/c2tf-tesoreria`) | no, pero no se publica | principal |
 | `TOKEN_A2A_N8N` | Token del canal con n8n, distinto de `TOKEN_A2A` | sí | principal |
 | `TIMEOUT_N8N_SEG` | Espera máxima a n8n (15 s) | no | principal |
@@ -468,7 +471,7 @@ Según `docs/reparto.md` y los PR unidos a `main` (`gh pr list --state merged`).
 |---|---|---|
 | **Alex** (`aleexng1`) | Caso y contratos, router y grafo principal, verificador A2A, golden set y evaluador, evidencias, README, ampliación n8n | 28: #92, #93 (estructura y pauta); #96, #97, #98 (router, verificador, golden set); #101, #102, #114 (evaluador y corrida 57/57); #104 (canal A2A con token); #106, #107, #120, #122, #123 (`/chat` asíncrono, tope, `detail`, tiempo del router, `sin_ruta`); #105, #116, #124, #125, #128, #130, #131 (documentación, diagnóstico, trazas); #109, #110, #113, #117, #127, #132 (evidencias y pruebas); #133 (ampliación n8n) |
 | **Matías Muñoz** (`MatiasmunozB`) | `revisar_gasto` (ReAct y parada), juez, seguridad y MCP de fondos | 9: #95 (ReAct, MCP y seguridad); #103, #108 (piso por verificación, `hora_limite`, juez solo al aprobar); #121, #126 (tiempo máximo y respaldo «pegajoso»); #112, #115, #118, #129 (evidencias de seguridad, ReAct y MCP en Heroku) |
-| **Eduardo Basaure** (`ebasaurep-eng`) | RAG, GraphRAG, `consulta_politica` y chat web | 2: #99 (RAG, GraphRAG, consulta y chat web); #111 (web asíncrona y validación RAG/GraphRAG). Abierto: #119 (fondos en GraphRAG) |
+| **Eduardo Basaure** (`ebasaurep-eng`) | RAG, GraphRAG, `consulta_politica` y chat web | 3: #99 (RAG, GraphRAG, consulta y chat web); #111 (web asíncrona y validación RAG/GraphRAG); #119 (fondos en GraphRAG, capturador final y la ruta `reposicion_fondo` en la web) |
 | **Sebastián Mardones** (`Sebamardones`) | Heroku, Postgres, resiliencia y memoria | 1: #94 (persistencia en Postgres, respaldo de modelo y memoria). Además, el despliegue de las dos apps en Heroku (release v30) |
 
 ---
