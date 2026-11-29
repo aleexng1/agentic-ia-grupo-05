@@ -240,6 +240,9 @@ def _datos_juez(
     )
 
 
+TIEMPO_MAXIMO_JUEZ_SEG = 20
+
+
 def _configurar_reintentos_juez(llm):
     """Fija los reintentos del juez: 1 si hay MODELO_RESPALDO, 2 si no (en c1 eran 6)."""
     if "max_retries" not in getattr(type(llm), "model_fields", {}):
@@ -249,6 +252,9 @@ def _configurar_reintentos_juez(llm):
     # C2: con MODELO_RESPALDO el respaldo ES el reintento, así que el principal intenta 1 vez más
     # y no 6 (con 6, el respaldo llegaba después de minutos: docs/medicion-tiempos.md).
     llm.max_retries = 1 if os.getenv("MODELO_RESPALDO", "").strip() else 2
+    # Sin timeout, un 504 de Gemini dejaba al juez esperando hasta el tope de 90 s de /chat.
+    if "timeout" in type(llm).model_fields:
+        llm.timeout = TIEMPO_MAXIMO_JUEZ_SEG
     return llm
 
 

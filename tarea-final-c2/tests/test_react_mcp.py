@@ -61,6 +61,32 @@ def test_el_servidor_mcp_hereda_el_entorno_del_proceso(monkeypatch):
     assert env["LD_LIBRARY_PATH"] == "/app/.heroku/python/lib"
 
 
+@pytest.mark.parametrize("con_respaldo", [True, False])
+def test_el_react_y_el_juez_tienen_tiempo_maximo_y_pocos_reintentos(monkeypatch, con_respaldo):
+    """Ante un 504 de Gemini, el respaldo debe alcanzar a entrar antes del tope de 90 s (2026-11-28)."""
+    from src.principal import juez
+    from src.principal.flujos import revisar_gasto
+
+    monkeypatch.setenv("MODELO_PRINCIPAL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GOOGLE_API_KEY", "clave-de-prueba")
+    if con_respaldo:
+        monkeypatch.setenv("MODELO_RESPALDO", "gemini-3.5-flash")
+    else:
+        monkeypatch.delenv("MODELO_RESPALDO", raising=False)
+
+    modelos = revisar_gasto._modelos_react()
+    assert len(modelos) == (2 if con_respaldo else 1)
+    for _nombre, enlazado in modelos:
+        assert enlazado.bound.timeout == 20
+        assert enlazado.bound.max_retries <= 2
+    assert modelos[0][1].bound.max_retries == (1 if con_respaldo else 2)
+
+    for obtener in juez._modelos_juez():
+        modelo_juez = obtener()
+        assert modelo_juez.timeout == 20
+        assert modelo_juez.max_retries == (1 if con_respaldo else 2)
+
+
 def test_consultar_fondo_por_mcp_devuelve_el_estado_del_fondo():
     assert modulo_consultar.consultar_fondo.invoke({"id_fondo": "FR-001"}) == FONDO_FR001
 
