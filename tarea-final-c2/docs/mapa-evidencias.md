@@ -35,7 +35,7 @@ Estados:
 | Memoria persistente | 0,5 | `evidencias/ampliacion-memoria/` **vacía** | ❌ | ❌ | ❌ | ❌ | **pendiente** | El mismo `thread_id` recuerda la conversación después de reiniciar (checkpointer en Postgres; el código ya está en `main`) | Sebastián |
 | MCP | 0,5 | **`ampliacion-mcp/03-consultar-fondo-heroku-traza.md`** (+ `.log.txt`): en Heroku, por `/chat`, con `id_ejecucion` `227cd0a2-…`, la observación de `consultar_fondo(FR-001)` y el fondo antes y después (#129) · `ampliacion-mcp/02-consultar-fondo-heroku.md` (Heroku, `31d95d09-…`) · `ampliacion-mcp/01-servidor-y-herramientas.txt` (servidor y lista de herramientas) · `react/01-veredicto-gs01.txt` y `dos-recorridos/03-revisar-gasto.md` (local) | ✅ | ✅ | ✅ | ✅ | **lista** | Nada. La evidencia principal es la de Heroku con traza. El saldo «antes» parte de $200.000 porque el fondo es por hilo (contratos §9) | Matías |
 | GraphRAG | 1,0 | `ampliacion-graphrag/README.md` · `ampliacion-rag/capturar_consultas.py` (caso GraphRAG) | ❌ | ❌ | ❌ | ❌ | **pendiente** | Neo4j responde (24 nodos, con `NEO4J_DATABASE`, #111). Falta aprobar el catálogo (respuesta de Alex) y capturar la consulta de tope por cargo por `/chat` | Eduardo |
-| **De respaldo:** n8n A2A | 1,0 | `evidencias/ampliacion-n8n/` **vacía**; `n8n/` solo tiene su README | ❌ | ❌ | ❌ | ❌ | **pendiente** | Elegir el caso adicional (que no rehaga la delegación al verificador), exportar el flujo sin credenciales y capturarlo | Alex |
+| **De respaldo:** n8n A2A | 1,0 | **`ampliacion-n8n/`**: `01-encargo-a2a.md` (encargo A2A con `id_ejecucion` `0047100e-…`) · `02-ejecucion-n8n.md` (ejecución n8n `3630`, `success`, nodos y salida, por la API) · `03-respuesta-chat-y-registro.md` (solicitud `REP-FR001-20261129-3630` usada en `/chat`, `total_calza`, fila con `reposicion_fondo` y `hubo_a2a = true`) · `04-seguridad-webhook.md` (403 sin token y con token incorrecto, 0 ejecuciones) · `05-falla-n8n.md` (n8n caído: `detail` sin total) · flujo exportado en `n8n/c2tf-tesoreria-a2a.json` | ✅ | ✅ | ✅ | ✅ | **lista** (en local contra el n8n del grupo) | Caso distinto de la verificación de boletas: reposición de fondo (contratos §12). En Heroku falta cargar `N8N_WEBHOOK_URL` y `TOKEN_A2A_N8N` | Alex |
 
 ## Suma de puntos
 
@@ -47,7 +47,7 @@ externo que todavía no existe o de algo que no se empezó.
 |---|---|---|
 | **Demostrado** | Router + ReAct (1,0) + seguridad (a) y (b) (0,5) + A2A (0,5) + MCP (0,5) + evaluación (0,5) | **≈ 3,0** (2,0 de base + 1,0 de ampliación) |
 | **Depende de algo pendiente** (trabajo conocido, en manos del grupo) | Resiliencia (0,5) · despliegue (0,5: la app responde en Heroku) · RAG (0,5: Redis responde) · GraphRAG (1,0: Neo4j responde, falta el catálogo) | **≈ 2,5** |
-| **En riesgo** (no está empezado) | Memoria (0,5) · n8n de respaldo (1,0) | **≈ 1,5** (de ellos, 1,0 es el respaldo) |
+| **En riesgo** (no está empezado) | Memoria (0,5) | **≈ 0,5** |
 
 Lectura:
 - **Base (3,0 en criterios):** router + ReAct, seguridad (local y Heroku) y A2A están completas.
@@ -57,9 +57,9 @@ Lectura:
 - **Prioridad** (los extras solo cuentan con la base completa):
   1. despliegue y resiliencia por `/chat` con `GET /registro/{id}` (Sebastián);
   2. las evidencias de RAG y GraphRAG, con el catálogo aprobado (Eduardo);
-  3. n8n como respaldo, si sobra tiempo (Alex).
+  3. ~~n8n como respaldo (Alex)~~: lista en local; en Heroku, las Config Vars de §12.
 - **Ampliaciones:** de los 3,0 declarados, MCP y evaluación (1,0) están demostrados; RAG y GraphRAG
-  (1,5) ya tienen los accesos que necesitan (GraphRAG además necesita una pregunta que de verdad conecte datos). n8n (1,0) queda como respaldo.
+  (1,5) ya tienen los accesos que necesitan (GraphRAG además necesita una pregunta que de verdad conecte datos). n8n (1,0, respaldo) quedó demostrado en local contra el n8n del grupo (2026-11-29).
 
 ## Cómo se revisó
 

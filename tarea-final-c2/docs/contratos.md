@@ -23,6 +23,12 @@ un índice de dónde quedó cada uno. Lo que todavía no está implementado va m
 | `consulta_politica` | Pregunta sobre reglas, topes o documentos | RAG + GraphRAG, responde citando la fuente | «¿Cuál es el tope de hotel para un jefe de tienda?» |
 | `revisar_gasto` | Trae un gasto (texto y/o imagen de boleta) | ReAct con parada + delegación A2A al verificador | «Revisa este gasto: boleta de $45.000 de bencina…» |
 | `fuera_de_alcance` | Nada de lo anterior | Explica qué sí puede hacer, sin herramientas | «Escríbeme un poema» |
+| `reposicion_fondo` | Pide cuánto reponer a un fondo por rendir o su solicitud de reposición | Lee los gastos aprobados del registro de veredictos y delega en el agente de Tesorería en n8n por A2A (§12) | «¿Cuánto hay que reponer al fondo FR-001?» |
+
+- `reposicion_fondo` (ampliación n8n, Alex) es solo para reponer un **fondo**. Un gasto concreto que
+  «repone» un insumo es `revisar_gasto`, una pregunta sobre las reglas de los fondos (RG-08) es
+  `consulta_politica` y reponer otra cosa es `fuera_de_alcance`. Batería propia en `tests/test_router.py`
+  (8 casos, 3 de ellos parecidos que no son reposición). Los 15 casos originales no cambian.
 
 - Si la salida del LLM no es una ruta válida, se usa `fuera_de_alcance` (nunca se inventa una ruta).
 - Una falla del proveedor no se disfraza de `fuera_de_alcance`: se propaga como error.
@@ -97,7 +103,8 @@ Respuesta completa (el `200` síncrono, y el `resultado` de `GET /registro/{id}`
 }
 ```
 En la ruta `revisar_gasto` se agrega `"veredicto": {Veredicto}` (§4) cuando lo hay y, si hubo
-boleta, `"verificacion"` (lo que devolvió `delegar_verificador`, §5). Si el turno terminó en
+boleta, `"verificacion"` (lo que devolvió `delegar_verificador`, §5). En `reposicion_fondo` se agrega
+`"reposicion"`: la solicitud de Tesorería ya revisada, o el motivo si no se pudo (§12). Si el turno terminó en
 `"error"` sin veredicto y alguna herramienta del ReAct falló (y no se recuperó después), se agrega
 `"herramientas_con_error": [{"herramienta": "consultar_fondo", "motivo": "…"}]`. `motivo` es el
 mensaje de la `ToolException`, sin claves, o `null`.
@@ -182,6 +189,7 @@ su turno, dentro del mismo tope.
 | Falla de otro servicio | `ErrorDeEjecucion` con otro mensaje (Postgres, tiempo agotado, sin conexión) | En `revisar_gasto`: «No se pudo completar la revisión: <mensaje>. No se entregó ningún veredicto.» |
 | Tope global | «La ejecución superó el tiempo máximo de N s…» | «La ejecución superó el tiempo máximo de N s y se dio por terminada sin resultado. No se entrega ningún veredicto; vuelve a intentarlo.» |
 | Flujo no implementado | «Flujo X todavía no implementado» | «No se pudo completar: el flujo X todavía no está implementado.» |
+| Reposición de fondo (§12) | `ruta = "reposicion_fondo"` y `estado_final = "error"` | La respuesta del flujo, tal cual: «No se pudo generar la solicitud de reposición: <motivo>. No hay total que informar.» (n8n caído, lento, que rechaza, registro caído o fondo inexistente), o «…: el total de Tesorería (…) no calza con la suma de los gastos enviados (…). No la presento como válida.» |
 
 Si el tope de pasos o la hora límite llegan después de que falló una herramienta, se agrega
 «Antes, la herramienta X falló (motivo).».
@@ -315,7 +323,7 @@ Skill `verificar_boleta`. Modos de entrada `image/png, image/jpeg, image/webp, a
 y de salida `application/json`. En `/.well-known/agent-card.json`.
 
 n8n **no** reemplaza esta delegación ni la repite: la ampliación n8n A2A es un **caso adicional**
-(ver `pauta.md`), con su propio encargo, que se define antes de implementarlo.
+(ver `pauta.md`), la reposición de un fondo, con su propio encargo y su propio token (§12).
 
 *(El canal, `tipo_fallo` y la ficha estaban en §11.2, «agregado por Alex, revisar».)*
 
@@ -348,7 +356,7 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
 |---|---|---|
 | `id_ejecucion` | `TEXT PRIMARY KEY` (uuid4) | `8f0c…` |
 | `fecha` | `TIMESTAMPTZ` | `2026-11-24T10:15:00-03:00` |
-| `ruta` | `TEXT CHECK (consulta_politica, revisar_gasto, fuera_de_alcance, sin_ruta)` | `revisar_gasto` |
+| `ruta` | `TEXT CHECK (consulta_politica, revisar_gasto, fuera_de_alcance, reposicion_fondo, sin_ruta)` | `revisar_gasto` |
 | `pasos` | `INTEGER` (vueltas del ReAct; 0 si no hubo) | `4` |
 | `herramientas_usadas` | `JSONB` (lista en orden) | `["buscar_politica","validar_gasto","delegar_verificador"]` |
 | `hubo_a2a` | `BOOLEAN` | `true` |
@@ -372,6 +380,9 @@ Reglas:
   `ruta = "sin_ruta"` y `estado_final = "error"`. Si el router alcanzó a elegir, la fila lleva
   esa ruta. Pasa con cada falla del router (§1) y con cada tope global alcanzado antes de que
   el router elija.
+- **`reposicion_fondo` en el `CHECK`** (ampliación n8n, Alex, en `registro.RUTAS`; **revisar: Sebastián**):
+  la misma migración idempotente de abajo reemplaza el `CHECK` sola en el primer uso después del deploy
+  y deja en el log «ejecuciones · CHECK de ruta actualizado: admite …, reposicion_fondo, sin_ruta».
 - **`sin_ruta` en el `CHECK`** (hecho por Alex con autorización, `c2tf/alex-check-sin-ruta`;
   **revisar: Sebastián**):
   - Antes, el `CHECK` rechazaba esas filas (`ejecuciones_ruta_check`): quedaba solo la línea del
@@ -495,7 +506,10 @@ Nombres, para qué sirven y valores de ejemplo: ver `.env.example`. Las lee `src
   - `NEO4J_DATABASE`, el nombre de la base en Aura.
 - Las variables `*_REMOTO` y `REMOTO_*` de `.env.example` no las lee el código de las apps: son para
   probar contra Heroku.
-- `N8N_WEBHOOK_URL` todavía no la lee nada. **Abierto: pendiente de Alex** (ampliación n8n).
+- Ampliación n8n (§12), solo en el principal:
+  - `N8N_WEBHOOK_URL`: la base del agente de Tesorería en n8n (`…/webhook/c2tf-tesoreria`);
+  - `TOKEN_A2A_N8N`: el token Bearer de ese canal, distinto de `TOKEN_A2A`;
+  - `TIMEOUT_N8N_SEG`: la espera máxima a n8n (15 s por defecto).
 
 ---
 
@@ -512,3 +526,70 @@ documentos los citan:
 | §11.1 bis `/chat` asíncrono, `GET /registro/{id}`, tope global, un solo proceso | §2 | definitiva; guardar `en_proceso` y la respuesta en Postgres: **Abierto: pendiente de Sebastián** |
 | §11.1 ter `hora_limite` | §8 | definitiva (implementada en #108) |
 | §11.2 Delegación A2A (canal, `tipo_fallo`, `respuesta_invalida`, ficha) | §5 | definitiva |
+
+---
+
+## 12. Ampliación n8n: reposición de fondo por A2A (Alex)
+
+Caso adicional, **distinto de la verificación de boletas** (§5): allí el verificador lee una
+imagen; aquí el agente de Tesorería, hecho en n8n (flujo `c2tf-tesoreria-a2a`, exportado en
+`n8n/c2tf-tesoreria-a2a.json`), arma la solicitud de reposición de un fondo por rendir con sus
+gastos ya aprobados. El trabajo (total, agrupación por cuenta y número de solicitud) lo hace n8n;
+el principal junta los datos, delega y **usa** la respuesta. Evidencia en `evidencias/ampliacion-n8n/`.
+
+**Flujo** (`src/principal/flujos/reposicion_fondo.py`, ruta `reposicion_fondo`):
+1. Saca el fondo del mensaje (`FR-000`). Si no hay uno solo, lo pide, sin A2A (`ok`).
+2. Lee el fondo de `datos/fondos_ficticios.json` (id, responsable, saldo inicial). Si no existe:
+   `error`, sin A2A.
+3. Lee del registro de veredictos (`registro_veredictos.leer_registro`, Postgres, global por gasto)
+   los gastos con `decision = "aprobar"` de ese fondo. La tabla no guarda la fecha del gasto:
+   `fecha` es la de la aprobación (`registrado_en`).
+4. Encarga la solicitud a Tesorería (`src/principal/herramientas/delegar_tesoreria.py`).
+5. Revisa la respuesta: el fondo es el pedido, el total es la suma de lo enviado, los totales por
+   cuenta y el detalle calzan con lo enviado. Solo entonces la muestra.
+
+**Canal.** El mismo de §5 (`cliente_a2a.enviar_partes`, JSON-RPC `SendMessage` de A2A 1.0 y ficha en
+`<N8N_WEBHOOK_URL>/.well-known/agent-card.json`, con la skill `solicitar_reposicion`), con su propio
+token: `Authorization: Bearer <TOKEN_A2A_N8N>`. n8n lo revisa con la credencial `c2tf-tesoreria-token`
+(autenticación por cabecera del webhook). Sin token o con uno incorrecto responde **403** («Authorization
+data is wrong!») **sin ejecutar el flujo**. Su autenticación por cabecera no deja elegir 401; el
+principal trata 401 y 403 igual.
+
+**Encargo** (una parte de datos, `application/json`):
+```json
+{
+  "tarea": "solicitar_reposicion",
+  "id_ejecucion": "0047100e-…",
+  "fondo": {"id_fondo": "FR-001", "responsable": "Jefatura de Administración (ficticia)", "saldo_inicial": 200000},
+  "gastos": [
+    {"id": "G-0101", "id_fondo": "FR-001", "monto": 7800, "categoria": "Peaje", "cuenta": "CTA-6100", "fecha": "2026-11-29"}
+  ]
+}
+```
+`id_ejecucion` es opcional: une la ejecución del principal con la de n8n.
+
+**Respuesta** (una parte de datos), con `estado`:
+- `"ok"`: `solicitud` = `{numero` (`REP-FR001-<AAAAMMDD>-<id de ejecución n8n>`), `fecha`, `id_fondo`,
+  `responsable`, `saldo_inicial`, `saldo_disponible`, `total_reponer`, `cantidad_gastos`,
+  `por_cuenta` (`[{cuenta, total, cantidad, gastos}]`), `detalle` (`[{id, fecha, categoria, cuenta, monto}]`),
+  `nota}`;
+- `"sin_gastos"`: «No hay nada que reponer…», `total_reponer = 0`;
+- `"error"`: `motivo` claro, sin total. Por ejemplo: un gasto de otro fondo, un monto que no es un
+  entero positivo, una cuenta o fecha con mal formato, un gasto repetido, o que los gastos sumen más
+  que el saldo inicial (no calza con el fondo).
+
+Siempre trae `id_ejecucion_n8n`, `id_ejecucion_principal` y `generado_por`. Un JSON-RPC mal formado
+(otro método, sin parte de datos) recibe un error JSON-RPC.
+
+**Resiliencia** (`delegar_tesoreria`, `tipo_fallo`): `sin_configurar` (falta `N8N_WEBHOOK_URL` o
+`TOKEN_A2A_N8N`), `timeout` (`TIMEOUT_N8N_SEG`, 15 s), `sin_conexion` (n8n caído o el flujo no está
+activo), `rechazado` (401/403), `respuesta_invalida` y `error_tesoreria`. En cualquiera de ellos, o si
+la respuesta no calza, el turno termina en `estado_final = "error"` y `GET /registro` trae
+`detail = "No se pudo generar la solicitud de reposición: <motivo>. … (id_ejecucion: …)"`. **Nunca**
+se presenta un total inventado.
+
+**`/chat` y `ejecuciones`.** La respuesta trae `"reposicion"`: `{id_fondo, estado, solicitud | null,
+enviado: {cantidad_gastos, total_enviado}, total_calza, tesoreria: {id_ejecucion_n8n, …}, motivo?, tipo_fallo?}`.
+La fila va con `ruta = "reposicion_fondo"`, `pasos = 0`,
+`herramientas_usadas = ["leer_registro_veredictos", "delegar_tesoreria"]` y `hubo_a2a = true` solo si
+n8n respondió.

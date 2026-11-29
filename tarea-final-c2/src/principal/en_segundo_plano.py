@@ -106,6 +106,10 @@ def detalle_sin_veredicto(resultado: dict, id_ejecucion: str, tope_seg: float) -
                        " No se entrega ningún veredicto; vuelve a intentarlo.", id_ejecucion)
     if (encontrado := _NO_IMPLEMENTADO.search(respuesta)):
         return _con_id(f"No se pudo completar: el flujo {encontrado.group(1)} todavía no está implementado.", id_ejecucion)
+    if ruta == "reposicion_fondo":
+        # El flujo ya escribe «No se pudo generar la solicitud de reposición: …» (contratos §12).
+        primera = ocultar_secretos(respuesta.strip().splitlines()[0][:300]) if respuesta.strip() else ""
+        return _con_id(primera or "No se pudo generar la solicitud de reposición.", id_ejecucion)
     if ruta != "revisar_gasto":
         primera = ocultar_secretos(respuesta.strip().splitlines()[0][:200]) if respuesta.strip() else ""
         return _con_id("No se pudo completar la solicitud" + (f": {primera}" if primera else "."), id_ejecucion)
