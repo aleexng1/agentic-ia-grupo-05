@@ -104,7 +104,9 @@ def conectar_postgres() -> psycopg.Connection:
 # ---------------------------------------------------------------------------
 
 ESTADOS_FINALES = ("ok", "bloqueado", "fallback", "error")
-RUTAS = ("consulta_politica", "revisar_gasto", "fuera_de_alcance")
+# "sin_ruta": el turno falló antes de que el router eligiera (contratos §7). Agregado por Alex,
+# con autorización, en c2tf/alex-check-sin-ruta: sin él, la fila de una falla del router se rechazaba.
+RUTAS = ("consulta_politica", "revisar_gasto", "fuera_de_alcance", "sin_ruta")
 
 _ESQUEMA_EJECUCIONES = f"""
 CREATE TABLE IF NOT EXISTS ejecuciones (
@@ -125,12 +127,54 @@ _COLUMNAS_EJECUCION = (
 
 _tabla_lista = False
 
+NOMBRE_CHECK_RUTA = "ejecuciones_ruta_check"
+# Los CHECK de la tabla que restringen solo la columna `ruta` (conkey = [attnum de ruta]).
+_CHECKS_DE_RUTA = """
+SELECT c.conname, pg_get_constraintdef(c.oid) AS definicion
+FROM pg_constraint c
+WHERE c.conrelid = 'ejecuciones'::regclass
+  AND c.contype = 'c'
+  AND c.conkey = ARRAY[(SELECT a.attnum FROM pg_attribute a
+                        WHERE a.attrelid = 'ejecuciones'::regclass AND a.attname = 'ruta')]::int2[]
+"""
+# Cualquier número fijo sirve: solo serializa dos procesos que migren a la vez (dos dynos).
+_CANDADO_MIGRACION = 7_052_001
+
+
+def migrar_check_ruta(conexion) -> bool:
+    """Hace que el CHECK de `ruta` admita todas las RUTAS (incluida "sin_ruta"). Idempotente.
+
+    En Heroku la tabla ya existe con el CHECK viejo (sin "sin_ruta"), y CREATE TABLE IF NOT
+    EXISTS no lo cambia. Si algún CHECK de `ruta` no admite alguna de RUTAS, se reemplaza por
+    uno que sí, en la misma transacción. No borra ni modifica filas: el CHECK nuevo admite todo
+    lo que admitía el viejo, así que las filas existentes lo cumplen. Si ya está al día, no hace
+    nada. Devuelve True si cambió el CHECK.
+    """
+    with conexion.transaction():
+        conexion.execute("SELECT pg_advisory_xact_lock(%s)", (_CANDADO_MIGRACION,))
+        checks = conexion.execute(_CHECKS_DE_RUTA).fetchall()
+        if checks and all(all(f"'{ruta}'" in definicion for ruta in RUTAS) for _nombre, definicion in checks):
+            return False
+        for nombre, _definicion in checks:
+            conexion.execute(f'ALTER TABLE ejecuciones DROP CONSTRAINT "{nombre}"')
+        conexion.execute(
+            f"ALTER TABLE ejecuciones ADD CONSTRAINT {NOMBRE_CHECK_RUTA} CHECK (ruta IN {RUTAS!r})"
+        )
+    obtener_registro().info("ejecuciones · CHECK de ruta actualizado: admite %s", ", ".join(RUTAS))
+    return True
+
 
 def crear_tabla_ejecuciones() -> None:
-    """Crea la tabla `ejecuciones` en Postgres si no existe. Se puede llamar varias veces."""
+    """Crea la tabla `ejecuciones` si no existe y deja al día el CHECK de `ruta`.
+
+    Se puede llamar varias veces. Corre en el primer guardar/leer de cada proceso, así que la
+    migración del CHECK se aplica sola en el primer /chat o GET /registro después de un deploy.
+    """
     global _tabla_lista
     with conectar_postgres() as conexion:
         conexion.execute(_ESQUEMA_EJECUCIONES)
+        conexion.commit()
+        migrar_check_ruta(conexion)
     _tabla_lista = True
 
 

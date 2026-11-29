@@ -321,7 +321,7 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
 |---|---|---|
 | `id_ejecucion` | `TEXT PRIMARY KEY` (uuid4) | `8f0c…` |
 | `fecha` | `TIMESTAMPTZ` | `2026-11-24T10:15:00-03:00` |
-| `ruta` | `TEXT CHECK (consulta_politica, revisar_gasto, fuera_de_alcance)` | `revisar_gasto` |
+| `ruta` | `TEXT CHECK (consulta_politica, revisar_gasto, fuera_de_alcance, sin_ruta)` | `revisar_gasto` |
 | `pasos` | `INTEGER` (vueltas del ReAct; 0 si no hubo) | `4` |
 | `herramientas_usadas` | `JSONB` (lista en orden) | `["buscar_politica","validar_gasto","delegar_verificador"]` |
 | `hubo_a2a` | `BOOLEAN` | `true` |
@@ -343,13 +343,22 @@ Reglas:
   respuesta de `/chat`. Un id repetido no duplica la fila.
 - Si el turno falla **antes** de que el router elija, el grafo manda la fila con
   `ruta = "sin_ruta"` y `estado_final = "error"`. Si el router alcanzó a elegir, la fila lleva
-  esa ruta. **Abierto: pendiente de Sebastián.** El `CHECK` de `ruta` todavía no admite
-  `"sin_ruta"`, así que esa fila se rechaza y queda solo la línea del log. Hay que agregarlo al
-  `CHECK` (y un `ALTER TABLE` si la tabla ya existe en Heroku).
-  - Comprobado el 2026-11-29 con Postgres real: la inserción falla con `ejecuciones_ruta_check`.
-    Pasa con cada falla del router (§1) y con cada tope global alcanzado antes de que el router elija.
-  - En esos casos `GET /registro/{id}` responde solo desde la memoria del proceso. Después de un
-    reinicio, o desde otro dyno, da 404.
+  esa ruta. Pasa con cada falla del router (§1) y con cada tope global alcanzado antes de que
+  el router elija.
+- **`sin_ruta` en el `CHECK`** (hecho por Alex con autorización, `c2tf/alex-check-sin-ruta`;
+  **revisar: Sebastián**):
+  - Antes, el `CHECK` rechazaba esas filas (`ejecuciones_ruta_check`): quedaba solo la línea del
+    log, y después de un reinicio `GET /registro/{id}` daba 404.
+  - `registro.RUTAS` incluye `"sin_ruta"`, así que una tabla nueva ya nace con él.
+  - **Migración para la tabla que ya existe en Heroku:** `migrar_check_ruta`, llamada desde
+    `crear_tabla_ejecuciones` en el primer guardar o leer de cada proceso (el primer `/chat` o
+    `GET /registro` después del deploy).
+    - Si algún `CHECK` de `ruta` no admite todas las rutas, lo reemplaza por
+      `ejecuciones_ruta_check` con la lista completa, en una sola transacción.
+    - No borra ni modifica filas, porque el `CHECK` nuevo admite todo lo que admitía el viejo.
+    - Es idempotente: si ya está al día, no hace nada. Un candado de Postgres
+      (`pg_advisory_xact_lock`) evita que dos procesos migren a la vez.
+  - Cómo comprobarla en Heroku: `docs/despliegue.md`.
 
 *(`sin_ruta`, el orden de estados y el flujo no implementado estaban en §11.1.)*
 
@@ -454,7 +463,7 @@ documentos los citan:
 | Antes | Ahora | Estado |
 |---|---|---|
 | §11.1 `POST /chat` (`thread_id` y `gasto` opcionales, largo del texto, campos de la respuesta, 502 con id) | §2 | definitiva |
-| §11.1 (`sin_ruta`, flujo no implementado, respaldo del router, orden de estados) | §7 | definitiva, salvo `sin_ruta` en el `CHECK`: **Abierto: pendiente de Sebastián** |
+| §11.1 (`sin_ruta`, flujo no implementado, respaldo del router, orden de estados) | §7 | definitiva; `sin_ruta` en el `CHECK` resuelto por Alex (revisar: Sebastián) |
 | §11.1 bis `/chat` asíncrono, `GET /registro/{id}`, tope global, un solo proceso | §2 | definitiva; guardar `en_proceso` y la respuesta en Postgres: **Abierto: pendiente de Sebastián** |
 | §11.1 ter `hora_limite` | §8 | definitiva (implementada en #108) |
 | §11.2 Delegación A2A (canal, `tipo_fallo`, `respuesta_invalida`, ficha) | §5 | definitiva |
