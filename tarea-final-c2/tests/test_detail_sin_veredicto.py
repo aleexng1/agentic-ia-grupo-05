@@ -1,7 +1,8 @@
 """El `detail` de GET /registro/{id} cuando la ejecución termina sin veredicto (Alex). Sin Gemini.
 
 Cada caso que el código ya distingue tiene su mensaje: tope de pasos, hora límite, falla de una
-herramienta, el modelo cerró sin veredicto, falla del modelo, tope global y flujo no implementado.
+herramienta, el modelo cerró sin veredicto, falla del modelo, falla del router (TIMEOUT_ROUTER_SEG),
+tope global y flujo no implementado.
 """
 
 import pytest
@@ -13,6 +14,7 @@ from src.principal.flujos import revisar_gasto as modulo_react
 from tests.test_chat_async import CABECERAS, cliente, esperar_fin  # noqa: F401  (fixture del cliente)
 from tests.test_grafo import filas, ruta_fija  # noqa: F401  (fixtures del grafo)
 from tests.test_react_mcp import revisar_gasto  # noqa: F401  (fixture: ReAct con registro en memoria)
+from tests.test_router import gemini_colgado  # noqa: F401  (fixture: Gemini local que no responde)
 
 ID = "8f0c0000-0000-4000-8000-000000000000"
 SIN_VEREDICTO = "No puedo cerrar esta revisión: no se emitió un veredicto estructurado válido para el gasto."
@@ -104,6 +106,18 @@ def test_falla_del_modelo_antes_de_elegir_ruta():
     error = modulo_grafo.ErrorDeEjecucion(errores.MENSAJE_NO_DISPONIBLE, ID, ruta=None, del_modelo=True)
     detail = en_segundo_plano.detalle_de_falla(error, ID)
     assert detail.startswith("No se pudo completar la solicitud: el modelo no respondió.") and "gasto" not in detail
+
+
+@pytest.mark.parametrize(("modelos", "quienes"), [
+    (["principal", "respaldo"], "ni el modelo principal ni el de respaldo respondieron"),
+    (["principal"], "el modelo principal no respondió y no hay MODELO_RESPALDO"),
+])
+def test_falla_del_router_dice_que_no_clasifico_y_que_no_corrio_ningun_flujo(modelos, quienes):
+    error = modulo_grafo.ErrorDeEjecucion(errores.MENSAJE_TIEMPO, ID, del_modelo=True, etapa="router", modelos=modelos)
+    detail = en_segundo_plano.detalle_de_falla(error, ID)
+    assert detail == (f"No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque {quienes}. "
+                      f"{errores.MENSAJE_TIEMPO.rstrip('.')}. No se ejecutó ningún flujo ni se registró ningún gasto. "
+                      f"(id_ejecucion: {ID})")
 
 
 def test_falla_de_otro_servicio_en_la_revision_no_afirma_que_no_se_registro():
@@ -204,3 +218,18 @@ def test_chat_falla_del_modelo_en_el_react(cliente, filas, react_guionado, revis
     assert datos["detail"].startswith("No se pudo completar la revisión: el modelo no respondió. Gemini no tiene cuota")
     assert datos["detail"].endswith(f"El gasto no fue registrado. (id_ejecucion: {id_ejecucion})")
     assert revisar_gasto.registros_de_prueba == []
+
+
+def test_chat_router_con_gemini_colgado_explica_en_registro(cliente, filas, gemini_colgado):  # noqa: F811
+    """Router real (LangChain) contra un Gemini que no responde: principal 2 intentos, respaldo 1, y detail claro."""
+    aceptado = cliente.post("/chat", json={"texto": "¿Cuál es el plazo para rendir?"}, headers=CABECERAS).json()
+    datos = esperar_fin(cliente, aceptado["id_ejecucion"], segundos=15)
+
+    assert datos["estado"] == "error" and datos["resultado"] is None
+    assert datos["detail"] == (
+        "No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque ni el modelo principal "
+        f"ni el de respaldo respondieron. {errores.MENSAJE_TIEMPO.rstrip('.')}. No se ejecutó ningún flujo ni se "
+        f"registró ningún gasto. (id_ejecucion: {aceptado['id_ejecucion']})")
+    assert len(gemini_colgado) == 3
+    # La fila sale con ruta="sin_ruta"; el CHECK de `ejecuciones` todavía no la admite (pendiente de Sebastián).
+    assert filas[0]["ruta"] == "sin_ruta" and filas[0]["estado_final"] == "error"

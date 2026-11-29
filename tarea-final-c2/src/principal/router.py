@@ -7,6 +7,8 @@ Dueño: Alex (c2tf/alex-integracion). Las rutas válidas están en docs/contrato
 - Si el modelo devuelve algo que no es una ruta válida, se usa "fuera_de_alcance": nunca se
   inventa una ruta. Una falla del proveedor NO se disfraza de "fuera_de_alcance": se propaga
   (o se reintenta una sola vez con MODELO_RESPALDO, si está configurado).
+- Tiempo máximo por llamada (TIMEOUT_ROUTER_SEG, 10 s por defecto): el principal tiene 2 intentos
+  (1 reintento) y después el respaldo, 1 intento. Peor caso ≈ 10 + 2 + 10 + 10 ≈ 32 s (contratos §1).
 """
 
 import os
@@ -57,6 +59,38 @@ class MensajeInvalido(ValueError):
     """El mensaje no se puede procesar (vacío o demasiado largo). El texto es para la persona."""
 
 
+class RouterSinRespuesta(RuntimeError):
+    """Ningún modelo del router respondió. Lleva el error del último (`original`) y los probados.
+
+    Es RuntimeError y su texto es el del error original, así que quien solo lo relanza o lo
+    muestra ve lo mismo que antes. El grafo la usa para decir en GET /registro que falló el router.
+    """
+
+    def __init__(self, original: Exception, modelos: list[str]):
+        super().__init__(str(original))
+        self.original = original
+        self.modelos = list(modelos)
+
+
+TIMEOUT_ROUTER_POR_DEFECTO = 10.0
+INTENTOS_PRINCIPAL = 2  # 1 reintento (en langchain-google-genai 4.x max_retries = intentos totales)
+INTENTOS_RESPALDO = 1
+
+
+def timeout_router_seg() -> float:
+    """Segundos máximos por llamada del router a Gemini (TIMEOUT_ROUTER_SEG, 10 por defecto)."""
+    valor = os.getenv("TIMEOUT_ROUTER_SEG", "").strip()
+    if not valor:
+        return TIMEOUT_ROUTER_POR_DEFECTO
+    try:
+        segundos = float(valor)
+    except ValueError:
+        raise ValueError(f"TIMEOUT_ROUTER_SEG debe ser un número de segundos; vale «{valor}».") from None
+    if segundos <= 0:
+        raise ValueError(f"TIMEOUT_ROUTER_SEG debe ser mayor que 0; vale «{valor}».")
+    return segundos
+
+
 def validar_mensaje(texto: object) -> str:
     """Devuelve el texto sin espacios a los lados, o lanza MensajeInvalido con un mensaje claro."""
     if not isinstance(texto, str) or not texto.strip():
@@ -77,14 +111,17 @@ def _modelos() -> list[tuple[str, object]]:
     """
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    from src.comun.modelos import TEMPERATURA, obtener_llm
+    from src.comun.modelos import TEMPERATURA, limitar_llamadas, obtener_llm
     from src.comun.razonamiento import con_nivel_razonamiento
 
+    segundos = timeout_router_seg()
     # Clasificar no necesita razonar: NIVEL_RAZONAMIENTO ("minimal" por defecto) en los dos modelos.
-    modelos = [("principal", con_nivel_razonamiento(obtener_llm()))]
+    principal = limitar_llamadas(con_nivel_razonamiento(obtener_llm()), segundos=segundos, intentos=INTENTOS_PRINCIPAL)
+    modelos = [("principal", principal)]
     respaldo = os.getenv("MODELO_RESPALDO", "").strip()
     if respaldo:
-        modelos.append(("respaldo", con_nivel_razonamiento(ChatGoogleGenerativeAI(model=respaldo, temperature=TEMPERATURA))))
+        modelo = con_nivel_razonamiento(ChatGoogleGenerativeAI(model=respaldo, temperature=TEMPERATURA))
+        modelos.append(("respaldo", limitar_llamadas(modelo, segundos=segundos, intentos=INTENTOS_RESPALDO)))
     return modelos
 
 
@@ -120,14 +157,17 @@ def clasificar(texto: str, tiene_imagen: bool = False, trae_gasto: bool = False,
     Devuelve {"ruta", "motivo", "modelo"}; "modelo" es "principal" o "respaldo" (el que respondió).
     `modelos` sirve para las pruebas: lista de (nombre, llm) con with_structured_output.
     Lanza MensajeInvalido si el texto está vacío o es demasiado largo (sin llamar al modelo).
-    Si todos los modelos fallan, relanza el error del último (lo traduce quien llama).
+    Si todos los modelos fallan, lanza RouterSinRespuesta con el error del último (lo traduce
+    quien llama, con `.original`) y los modelos probados.
     """
     texto = validar_mensaje(texto)
     mensajes = _mensajes(texto, tiene_imagen, trae_gasto)
     ultimo_error: Exception | None = None
+    probados: list[str] = []
 
     for nombre, llm in modelos if modelos is not None else _modelos():
         try:
+            probados.append(nombre)
             salida = llm.with_structured_output(DecisionRuta).invoke(mensajes)
         except Exception as error:  # falla del proveedor: se prueba el siguiente modelo
             ultimo_error = error
@@ -140,4 +180,6 @@ def clasificar(texto: str, tiene_imagen: bool = False, trae_gasto: bool = False,
         _REGISTRO.info("router · %s · «%s» · %s", decision["ruta"], recortar(texto), nombre)
         return {**decision, "modelo": nombre}
 
-    raise ultimo_error if ultimo_error else RuntimeError("No hay modelos configurados para el router.")
+    if ultimo_error is None:
+        raise RuntimeError("No hay modelos configurados para el router.")
+    raise RouterSinRespuesta(ultimo_error, probados) from ultimo_error
