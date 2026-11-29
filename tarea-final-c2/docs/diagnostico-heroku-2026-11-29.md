@@ -84,6 +84,8 @@ Hasta confirmarlo, conviene suponer que **no** está `main` (`75ec249`) y desple
 4. **Verificar después del deploy** con [despliegue.md](despliegue.md) §3, incluida la consulta del
    CHECK (`ejecuciones_ruta_check` con `sin_ruta`) y que las filas sigan iguales.
 5. **Confirmar los valores no secretos** (`MAX_PASOS_REACT=6`, `TIMEOUT_ROUTER_SEG=10`,
-   `TIEMPO_MAX_EJECUCION_SEG=90`, `FORZAR_FALLO_A2A=0`, `MOSTRAR_TRAZAS=0`) con el bucle de §2.
+   `TIEMPO_MAX_EJECUCION_SEG=90`, `FORZAR_FALLO_A2A=0`, `MOSTRAR_TRAZAS=1`, `PYTHONUNBUFFERED=1`)
+   con el bucle de §2. `MOSTRAR_TRAZAS=1` es seguro y sirve para las evidencias del despliegue y del
+   MCP ([despliegue.md](despliegue.md) §1).
 6. **Pasar al grupo, por privado, la clave y el token vigentes** cuando cambien. Las copias que
    había en el `.env` local de Alex habían quedado viejas y daban 401.
