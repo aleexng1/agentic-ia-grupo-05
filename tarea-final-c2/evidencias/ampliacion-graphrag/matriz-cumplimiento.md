@@ -22,18 +22,18 @@ Los tres casos finales: 3/3 PASS, 33/33 controles, IDs distintos, entrada, respu
 
 ## Resto de la pauta (referencias a responsables del equipo)
 
-Estados documentados por el equipo al revisar `main` (`d3a90f1`); no constituyen una nueva ejecución ni una calificación.
+Estados documentados por el equipo al revisar `main` (`d3a90f1`); la fila de resiliencia se actualizó el 30-11-2026 (#143, #144 y #146). No constituyen una nueva ejecución ni una calificación.
 
 | Criterio | Referencia y estado informado |
 |---|---|
 | Router + worker + ReAct | [Dos recorridos y paradas](../react/README.md), listo según mapa. |
 | A2A obligatorio | [Uso del resultado](../a2a/05-uso-del-resultado-en-el-veredicto.md), listo según mapa. |
 | Seguridad | [Evidencias](../seguridad/README.md): 401 y bloqueo determinista local con modelo guionado. |
-| Resiliencia | [Fallback real en Heroku](../fallo-controlado/01-fallback-en-heroku.md), complementado con fallos provocados locales. El fallo remoto fue espontáneo; refuerzo de prueba provocada y logs a cargo de Alex/Sebastián. |
+| Resiliencia | [Falla provocada en Heroku](../fallo-controlado/03-fallo-provocado-heroku.md) (#144), con su [extracto de logs](../fallo-controlado/03-extractos-heroku-logs.md) (#146); [falla provocada local](../fallo-controlado/02-fallo-provocado-local.md) (#143); y [fallback espontáneo en Heroku](../fallo-controlado/01-fallback-en-heroku.md), cuyos logs ya habían rotado: no se sabe qué modelo respondió. Listo según mapa. |
 | Evaluación | [Golden set](../ampliacion-evaluacion/informe-20261126T193234.md), 57/57 informado. |
 | Memoria | [Heroku](../ampliacion-memoria/01-memoria-persistente.md), «Cumple», #137. |
 | MCP | [Traza real](../ampliacion-mcp/03-consultar-fondo-heroku-traza.md), #129. |
 | n8n A2A | [Heroku](../ampliacion-n8n/06-heroku.md), ejecución 3633, ruta `reposicion_fondo`, total validado. |
 | Despliegue | [Servicio y registro](../despliegue/01-servicio-desplegado.md), v33 informado por el equipo. |
 
-La evaluación de la base y los extras corresponde al profesor; no se afirma una nota. La actualización del README principal y mapa corresponde a Alex. Solicitar el cierre de las dos casillas propias de #100 una vez integrado este PR de evidencias.
+La evaluación de la base y los extras corresponde al profesor; no se afirma una nota. El README principal y el mapa quedaron actualizados (#142) y las dos casillas propias de #100, cerradas.
