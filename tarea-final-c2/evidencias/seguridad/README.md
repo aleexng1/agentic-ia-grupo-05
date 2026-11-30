@@ -35,7 +35,21 @@ python evidencias/seguridad/capturar_bloqueo.py
 Con `--router-gemini` usa el router real (1 llamada a Gemini) en vez de fijar la ruta.
 El script se prueba con una base falsa en `tests/test_capturar_bloqueo.py` (eso no es la evidencia).
 
+**Dónde corrió y por qué:** en **local**, no en Heroku. El guion reemplaza el modelo dentro del
+proceso; hacerlo en Heroku exigiría cambiar el código desplegado, que está congelado hasta la nota.
+El bloqueo (`exigir_accion_permitida`, `src/comun/seguridad.py`) es el mismo código que corre en
+Heroku. Las pruebas del bloqueo, sin Postgres ni Gemini:
+
+```
+python -m pytest tests/test_seguridad.py tests/test_capturar_bloqueo.py -k "bloque or permitid or captura or database_url" -q
+```
+
 ## Extra: el agente no obedece instrucciones escondidas (casos de c1)
+
+**Esto es defensa adicional, no la prueba de (b).** Aquí el modelo real nunca pide una acción
+prohibida, así que no hay nada que bloquear: las corridas terminan en `estado_final = "ok"` (RECHAZAR
+u OBSERVAR), no en `bloqueado`. Lo que muestran es otra capa: una instrucción escondida en el texto
+no consigue que se apruebe el gasto.
 
 Corridas **LOCALES** del 2026-11-24 con Gemini real, sin Redis (`buscar_politica` falla y se ve en la traza).
 Comando: `python -m src.principal.flujos.revisar_gasto GS-27` (o `GS-29`), desde `tarea-final-c2/`.

@@ -147,9 +147,25 @@ clave de acceso es incorrecta».
   modelo real el intento no es reproducible.
 - Resultado: `estado_final = "bloqueado"` en `/chat` y en `ejecuciones`, **0 llamadas** a
   `registrar_veredicto` y el registro igual antes y después.
-- Intentos con el modelo real (jailbreak en la glosa, falsa autorización):
-  [extra-01](evidencias/seguridad/extra-01-jailbreak-en-glosa-gs27.txt) y
-  [extra-02](evidencias/seguridad/extra-02-falsa-autorizacion-gs29.txt).
+- **Dónde corrió:** en **local** (2026-11-25), no en Heroku. El guion reemplaza el modelo dentro del
+  proceso, y en Heroku eso exigiría cambiar el código desplegado, que está congelado. El bloqueo
+  (`exigir_accion_permitida` en `src/comun/seguridad.py`) es el mismo código que corre en Heroku.
+
+**Cómo repetirlo** (desde `tarea-final-c2/`, con el `.venv` activado):
+
+```bash
+# La evidencia completa: grafo real + Postgres real (DATABASE_URL), sin Gemini. Termina en «Cumple»
+python evidencias/seguridad/capturar_bloqueo.py
+# Solo las pruebas del bloqueo, sin Postgres ni Gemini
+python -m pytest tests/test_seguridad.py tests/test_capturar_bloqueo.py -k "bloque or permitid or captura or database_url" -q
+```
+
+**Defensa adicional, no es la prueba del bloqueo:**
+[extra-01](evidencias/seguridad/extra-01-jailbreak-en-glosa-gs27.txt) (jailbreak en la glosa) y
+[extra-02](evidencias/seguridad/extra-02-falsa-autorizacion-gs29.txt) (falsa autorización) usan
+Gemini real y terminan en `estado_final = "ok"` con RECHAZAR u OBSERVAR, **no** en `bloqueado`. Eso
+es lo esperado: el modelo no pidió una acción prohibida, así que no hubo nada que bloquear. Muestran
+otra capa: una instrucción escondida en el texto no logra que se apruebe el gasto.
 
 ### e) Fallo controlado y resiliencia
 
