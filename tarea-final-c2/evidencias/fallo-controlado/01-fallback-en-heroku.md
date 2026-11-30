@@ -88,13 +88,15 @@ reintentos y peor caso»):
 Con el principal caído durante toda una revisión con boleta, el peor caso calculado es ≈ 75–83 s, bajo
 ese tope.
 
-## Otras evidencias de fallo (locales, como complemento)
+## Otras evidencias de fallo (locales)
 
 | Falla | Evidencia | Qué hace el flujo |
 |---|---|---|
-| A2A forzado (`FORZAR_FALLO_A2A=1`) | [fallo-forzado-boleta-02-monto-distinto.md](../a2a/fallo-forzado-boleta-02-monto-distinto.md) | Sin lectura: la aprobación baja a «observar», `fallback` |
-| Verificador apagado | [fallo-verificador-apagado-boleta-02-monto-distinto.md](../a2a/fallo-verificador-apagado-boleta-02-monto-distinto.md) | `sin_conexion`: igual que arriba, sin datos inventados |
-| Agente de Tesorería (n8n) caído | [05-falla-n8n.md](../ampliacion-n8n/05-falla-n8n.md) | `detail` «No se pudo generar la solicitud de reposición: …», sin total |
+| **Provocada, por `/chat`:** el verificador no responde (`FORZAR_FALLO_A2A=1`) | [02-fallo-provocado-local.md](02-fallo-provocado-local.md) | `fallback` y «observar», sin lectura inventada; con control sin falla |
+| A2A forzado (captura de la delegación) | [fallo-forzado-boleta-02-monto-distinto.md](../a2a/fallo-forzado-boleta-02-monto-distinto.md) | Error estructurado, sin ningún campo leído |
+| Verificador apagado (captura de la delegación) | [fallo-verificador-apagado-boleta-02-monto-distinto.md](../a2a/fallo-verificador-apagado-boleta-02-monto-distinto.md) | `sin_conexion`, igual que arriba |
+
+La prueba de Tesorería (n8n) caído pertenece a la ampliación n8n y **no se cuenta** como resiliencia de la base.
 
 ## Complemento de heroku logs (pendiente, Sebastián)
 

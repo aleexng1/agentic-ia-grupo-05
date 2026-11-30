@@ -227,6 +227,17 @@ Alex, revisar».)*
 Y para el GraphRAG: `tope_para(cargo: str, categoria: str) -> dict | None` en
 `src/conocimiento/grafo/consultar.py` → `{"cargo", "nivel", "categoria", "tope_clp", "fuente"}`.
 
+También `recorrido_fondo(id_fondo: str, categoria: str, *, cargo_explicito: str | None = None) -> dict | None`
+en `src/conocimiento/grafo/fondos.py` (#119): recorre fondo → cargo → nivel → categoría → tope.
+- La llama `consulta_politica` (no es una herramienta del ReAct) y aparece como `recorrido_fondo` en
+  `herramientas_usadas`.
+- Devuelve el recorrido (`fondo`, `supuesto`, `cargo_id`, `cargo`, `nivel_id`, `nivel`, `categoria_id`,
+  `tope_id`, `tope_clp`, `fuente`, `documento`, `version`, `base`, `relaciones`) más `estado_vinculo`,
+  `responsable_ficticio`, `saldo_inicial_ficticio_clp` y `fuente_saldo_inicial`. `None` si no hay un
+  vínculo propuesto para ese fondo. No consulta el saldo actual (eso es del MCP) ni autoriza gastos.
+- Necesita `CONSULTA_FONDOS_HABILITADA`. Apagada o con una entrada mala, lanza `ToolException`. Una falla
+  del grafo lanza `ErrorGrafo`, que el flujo convierte en un error de servicio.
+
 Reglas comunes:
 - Un error de entrada se lanza como `ToolException` con un mensaje claro: el ReAct lo ve como
   observación y puede corregir. **Ninguna herramienta devuelve un dato inventado** si falla.

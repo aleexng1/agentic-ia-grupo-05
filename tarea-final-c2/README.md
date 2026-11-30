@@ -152,37 +152,37 @@ clave de acceso es incorrecta».
 
 ### e) Fallo controlado y resiliencia
 
-**Qué demuestra:** cuando una pieza falla, el agente **lo dice y no inventa**.
+**Qué demuestra:** cuando una pieza falla, el agente **lo dice, no inventa y no repite sin fin**. Hay
+dos evidencias:
 
-**Evidencia principal, un fallo real en Heroku:** [01-fallback-en-heroku.md](evidencias/fallo-controlado/01-fallback-en-heroku.md)
+**(a) Falla provocada, en local:** [02-fallo-provocado-local.md](evidencias/fallo-controlado/02-fallo-provocado-local.md).
+El verificador de boletas (A2A de la base) «no responde», con `FORZAR_FALLO_A2A=1`, por `/chat`:
+- con la falla (`4845425f-…`): **`fallback`** y **OBSERVAR**, sin ninguna lectura inventada de la boleta,
+  con un solo intento de delegación;
+- el mismo caso sin la falla (`0d1f448f-…`): `ok` y APROBAR.
+
+**(b) Falla real y espontánea, en Heroku:** [01-fallback-en-heroku.md](evidencias/fallo-controlado/01-fallback-en-heroku.md)
 (`b0c5ce93-…`, la corrida de c):
 - en algún paso el modelo principal no respondió y contestó el de respaldo;
 - la ejecución terminó en **`fallback`** en 43,4 s, bajo el tope de 90 s;
 - el resultado siguió siendo el correcto (OBSERVAR, porque la boleta no cuadra en monto).
 
-La evidencia explica los límites que impiden repetir sin fin (tiempo máximo por llamada, respaldo
-«pegajoso», tope de pasos y tope global) y lo que el registro no dice (qué paso falló).
+Esa evidencia explica los límites que impiden repetir sin fin (tiempo máximo por llamada, respaldo
+«pegajoso», tope de pasos y tope global) y lo que el registro no dice (qué paso falló). El extracto de
+`heroku logs` que mostraría qué modelo respondió es opcional y tiene su sección reservada (Sebastián).
 
-Desde afuera, hoy no hay un fallo que el revisor pueda provocar y que termine con un `detail`.
-Un gasto con un fondo que no existe (FR-999), por ejemplo, no es un fallo: la política lo resuelve
-como una regla (RG-10) y el veredicto es «observar» con ese motivo. Las fallas de un servicio
-(verificador caído, modelo que no responde) se provocan cambiando la configuración, y están
-demostradas así:
+Desde afuera, el revisor no puede provocar una falla de un servicio: se provoca cambiando la
+configuración, y (a) trae los pasos para repetirla en local. Un gasto con un fondo que no existe
+(FR-999) no es una falla: la política lo resuelve como una regla (RG-10) y el veredicto es «observar».
 
-- **Verificador de la base, falla provocada** (`FORZAR_FALLO_A2A=1` y verificador apagado, en local):
-  [fallo-forzado-boleta-02-monto-distinto.md](evidencias/a2a/fallo-forzado-boleta-02-monto-distinto.md) y
-  [fallo-verificador-apagado-boleta-02-monto-distinto.md](evidencias/a2a/fallo-verificador-apagado-boleta-02-monto-distinto.md).
-  El principal no recibe ningún dato leído y no inventa ninguno. Capturan la delegación y el log, no un
-  `/chat` con `id_ejecucion`; que el turno termina en `fallback` con «observar» lo comprueban las pruebas
-  (`tests/test_grafo.py`).
-- **Falla provocada por `/chat`, con `id_ejecucion`** (n8n caído, en local; es de la ampliación n8n):
-  [05-falla-n8n.md](evidencias/ampliacion-n8n/05-falla-n8n.md) (`6c4065d4-…`): `estado = error`, `detail`
-  «No se pudo generar la solicitud de reposición: …», sin total y con su fila en `ejecuciones`.
-- **Respaldo del modelo (Gemini):** la evidencia principal de arriba. El extracto de `heroku logs` que
-  mostraría qué modelo respondió es opcional: tiene su sección reservada (Sebastián).
-- Cada caso de falla tiene su `detail` en `GET /registro/{id}` (tabla en
-  [contratos §2](docs/contratos.md)) y su prueba en `tests/` (por ejemplo,
-  `tests/test_detail_sin_veredicto.py`).
+Complementos:
+- Capturas de la delegación A2A con la falla forzada y con el verificador apagado:
+  [forzado](evidencias/a2a/fallo-forzado-boleta-02-monto-distinto.md) y
+  [apagado](evidencias/a2a/fallo-verificador-apagado-boleta-02-monto-distinto.md).
+- Una ejecución que termina en `error` sin veredicto trae un `detail` en `GET /registro/{id}` (tabla en
+  [contratos §2](docs/contratos.md)), con sus pruebas en `tests/test_detail_sin_veredicto.py`.
+- La prueba de n8n caído pertenece a la [ampliación n8n](evidencias/ampliacion-n8n/README.md) y **no se
+  cuenta aquí**.
 
 ### f) Despliegue y registro
 
