@@ -153,8 +153,13 @@ unset CLAVE
 
 ## 4. Ventana del #119 (catálogo v2 + migración de Neo4j)
 
-**El #119 ya está en `main`** (unido el 2026-11-29, merge `013d20e`), con `CONSULTA_FONDOS_HABILITADA`
-apagada. Heroku sigue en v30, así que producción no cambió.
+**El #119 ya está en `main`** (unido el 2026-11-29, merge `013d20e`).
+
+> **Estado comprobado desde afuera el 2026-11-29 (release v33):** los pasos 1 y 2 están hechos.
+> `tope_para` responde con el catálogo v2 (`ac1893cf-…`), así que Neo4j ya está migrado, y la consulta
+> de fondos está prendida: usa `recorrido_fondo` (`e92d67d8-…`). La reposición con n8n también
+> responde (`8042dfd9-…`). **Queda el paso 3 (Eduardo).** El aviso de abajo vale solo para quien use
+> un Neo4j que todavía esté en v1.
 
 > ⚠️ **Hasta que termine el paso 1, nadie corre el GraphRAG de `main` contra Neo4j.**
 > El catálogo v2 (en `main`) y Neo4j v1 **no conviven**: toda consulta `tope_para` falla con «resultado
