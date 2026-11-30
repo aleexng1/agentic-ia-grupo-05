@@ -199,3 +199,27 @@ demás se resolvieron; se dejan tachados para que se vea de dónde salió cada c
   **Resuelto en #101.**
 - ~~**Alex:** volver a capturar `dos-recorridos/01` y volver a correr el evaluador.~~ **Resuelto en
   #113** (recorridos 01 y 03 con Redis) **y #114** (evaluador 57/57).
+
+## Cierre (2026-11-29): código de producción congelado
+
+Desde esta fecha no se cambia código de producción, solo evidencias y documentación. Heroku (release
+v33) ya tiene todo: n8n, GraphRAG con fondos y Neo4j migrado.
+
+**`57dca64` (Sebastián, «timeouts y reintentos en Gemini y conexión a Postgres») queda fuera.**
+- **Qué hacía:**
+  - `timeout=20` y `max_retries=1` en `obtener_llm`. Como en `langchain-google-genai` 4.x `max_retries`
+    cuenta intentos totales, `1` deja sin reintento al verificador y al selector de `consulta_politica`.
+    Router, ReAct y juez ya tenían sus propios límites (#121, #122).
+  - `connect_timeout=10` en `conectar_postgres`.
+  - Rehacía el CHECK de `ruta` en cada arranque, con una lista sin `reposicion_fondo`. Eso choca con la
+    migración del #123, y con una fila de esa ruta dejaría de guardar ejecuciones.
+  - `guardar_ejecucion` dejaba de rechazar un `estado_final` inválido.
+- **Por qué no se incluye:**
+  - producción funciona sin él (comprobado contra v33);
+  - cada cambio de código exigiría otro deploy y otra verificación antes de entregar;
+  - la parte del CHECK ya la resuelve el #123.
+- **Casilla del #100 sobre `guardar_ejecucion`:** se decidió no cambiarlo. Un estado inválido debe
+  notarse como error de programación, no quedar solo en el log. El grafo ya normaliza el estado
+  antes de guardar.
+- Detalle por parte, con la recomendación que habría si se retomara (`connect_timeout`, `max_retries=2`):
+  descripción del #137.

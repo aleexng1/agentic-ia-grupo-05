@@ -10,6 +10,8 @@ Uso (desde tarea-final-c2/, con el principal levantado y su log en un archivo):
     python evidencias/ampliacion-n8n/capturar.py seguridad                      # 04 (sin Gemini)
     # principal reiniciado con N8N_WEBHOOK_URL a un puerto cerrado, o con TIMEOUT_N8N_SEG muy bajo:
     python evidencias/ampliacion-n8n/capturar.py falla <caido|timeout> /tmp/principal.log   # 05
+    # contra Heroku (URL_PRINCIPAL_REMOTO y REMOTO_API_KEY_SERVICIO), con una ejecución ya hecha:
+    python evidencias/ampliacion-n8n/capturar.py heroku <id_ejecucion>                     # 06
 
 Variables (.env): API_KEY_SERVICIO (principal local), DATABASE_URL, N8N_BASE_URL, N8N_API_KEY,
 N8N_WEBHOOK_URL y TOKEN_A2A_N8N. URL_PRINCIPAL_LOCAL opcional (por defecto http://127.0.0.1:8000).
@@ -65,6 +67,7 @@ def limpio(texto: str) -> str:
         texto = texto.replace(secreto, "***")
     texto = re.sub(r"https?://(?!127\.0\.0\.1)[^\s\"'<>)]+", "<URL>", texto)
     texto = re.sub(r"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b", "[ip oculta]", texto)
+    texto = re.sub(r"[A-Za-z0-9-]+\.herokuapp\.com", "<host de Heroku>", texto)
     return re.sub(r"Bearer\s+(?!\*\*\*)[A-Za-z0-9_\-.]{8,}", "Bearer ***", texto)
 
 
@@ -294,6 +297,62 @@ def falla(tipo: str, ruta_log: str | None) -> None:
     ])
 
 
+def heroku(id_ejecucion: str) -> None:
+    """06: una ejecución de reposicion_fondo en Heroku, con su ejecución en n8n. Sin Gemini si ya existe."""
+    url = V["URL_PRINCIPAL_REMOTO"].rstrip("/")
+    datos = httpx.get(f"{url}/registro/{id_ejecucion}", headers={"X-API-Key": V["REMOTO_API_KEY_SERVICIO"]}, timeout=30).json()
+    resultado = datos.get("resultado") or {}
+    repo = resultado.get("reposicion") or {}
+    if datos.get("ruta") != "reposicion_fondo" or not repo:
+        raise SystemExit("esa ejecución no es una reposición con su resultado en memoria")
+    id_n8n = (repo.get("tesoreria") or {}).get("id_ejecucion_n8n")
+    e = ejecucion_n8n(id_n8n)
+    run = ((e.get("data") or {}).get("resultData") or {}).get("runData", {})
+
+    def salida_de(nodo):
+        try:
+            return run[nodo][0]["data"]["main"][0][0]["json"]
+        except (KeyError, IndexError, TypeError):
+            return None
+
+    entrada = salida_de("Encargo A2A (POST)") or {}
+    cabeceras = {k: v for k, v in (entrada.get("headers") or {}).items() if k.lower() in ("content-type", "a2a-version", "authorization")}
+    cuerpo = entrada.get("body") or {}
+    encargo = next((p.get("data") for p in ((cuerpo.get("params") or {}).get("message") or {}).get("parts", []) if "data" in p), {})
+    if encargo.get("id_ejecucion") != id_ejecucion:
+        raise SystemExit("la ejecución de n8n no corresponde a ese id_ejecucion del principal")
+    nodos = [{"nodo": n, "duracion_ms": c[0].get("executionTime"), "estado": c[0].get("executionStatus")} for n, c in run.items()]
+    escribir("06-heroku.md", [
+        "# 06 · La reposición en Heroku: encargo, ejecución en n8n y resultado usado",
+        "",
+        f"Capturado el {datetime.now().astimezone().isoformat(timespec='seconds')} con `capturar.py heroku`, a partir de una",
+        "ejecución ya hecha por `/chat` contra el **principal en Heroku (release v33)**. No hizo falta otra llamada a Gemini.",
+        f"Pregunta: «{PREGUNTA}».",
+        "",
+        f"- `id_ejecucion` (principal en Heroku): **`{id_ejecucion}`**",
+        f"- `id_ejecucion_n8n`: **`{e.get('id')}`** · estado **`{e.get('status')}`** · modo `{e.get('mode')}` · "
+        f"inicio `{e.get('startedAt')}` · fin `{e.get('stoppedAt')}`",
+        "- La ejecución de n8n trae el mismo `id_ejecucion` del principal dentro del encargo: es la que corresponde.",
+        "",
+        "## 1. Encargo (lo que recibió n8n desde Heroku)",
+        "Cabeceras del canal (el token queda como `***`):",
+        bloque(cabeceras),
+        "La parte de datos del JSON-RPC `SendMessage`, con los gastos aprobados de FR-001 en el registro de Heroku:",
+        bloque(encargo),
+        "",
+        "## 2. Ejecución en n8n (API pública, `GET /api/v1/executions/{id}?includeData=true`)",
+        bloque(nodos),
+        "Salida del nodo «Armar solicitud de reposición»:",
+        bloque(salida_de("Armar solicitud de reposición")),
+        "",
+        "## 3. Resultado usado en `/chat` (`GET /registro/{id}` en Heroku)",
+        bloque(resultado.get("respuesta", ""), "text"),
+        bloque({k: datos.get(k) for k in ("id_ejecucion", "ruta", "estado_final", "hubo_a2a", "herramientas_usadas", "pasos", "duracion_ms")}),
+        f"`resultado.reposicion` (el principal revisó que el total calce con lo enviado: `total_calza = {repo.get('total_calza')}`):",
+        bloque(repo),
+    ])
+
+
 if __name__ == "__main__":
     accion, *resto = sys.argv[1:]
     if accion == "aprobar":
@@ -304,5 +363,7 @@ if __name__ == "__main__":
         seguridad()
     elif accion == "falla":
         falla(resto[0], resto[1] if len(resto) > 1 else None)
+    elif accion == "heroku":
+        heroku(resto[0])
     else:
         raise SystemExit(__doc__)
