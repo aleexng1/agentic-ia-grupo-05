@@ -1,7 +1,7 @@
 # GraphRAG con fondos: migración v1 ↔ v2 y aceptación
 
 La extensión incorpora un adaptador de **solo lectura** (`../fondos.py`) y un ejecutor
-separado para la migración (`migrar.py`). La capacidad de chat se entrega **deshabilitada**:
+separado para la migración (`migrar.py`). La capacidad de chat está **deshabilitada por defecto**:
 `CONSULTA_FONDOS_HABILITADA=0` o ausente. `CONSULTA_FONDOS_HABILITADA=1` la habilita al iniciar
 el proceso. Se admiten `true` y `false` sin distinguir mayúsculas y se ignoran espacios externos;
 un valor vacío o desconocido la deja deshabilitada. La demostración `demo.py` sigue siendo
@@ -112,7 +112,7 @@ de Neo4j simulado y la comparación con el saldo inicial del JSON real de prueba
 en `/chat` con el router existente y modelo y registro simulados. También se simulan
 la transición, su repetición, la reversión y el rechazo de inventarios parciales.
 La [verificación real histórica](../../../../evidencias/ampliacion-graphrag/08-validacion-integridad-real.md)
-corresponde a v1. Sigue pendiente ejecutar la migración y comprobar v2 con Neo4j real.
+corresponde a v1. La migración real a v2 y las comprobaciones posteriores se completaron el 29-11-2026; véase el [informe real v2](../../../../evidencias/ampliacion-graphrag/09-migracion-v2-real.md).
 
 ```powershell
 $env:PYTHON_DOTENV_DISABLED = '1'
@@ -122,7 +122,7 @@ $env:OTEL_SDK_DISABLED = 'true'
 python -m pytest -q tests/test_graphrag_fondos_eduardo.py tests/test_prototipo_fondos_eduardo.py
 ```
 
-## Aceptación final por `/chat` (pendiente)
+## Procedimiento de aceptación final por `/chat`
 
 Usar el servicio autorizado con autenticación funcional y Redis/embeddings disponibles
 para los casos que requieren RAG. Enviar `texto`, sin imagen ni `gasto`, con un hilo nuevo
@@ -160,4 +160,4 @@ y repetir `GET /registro/{id_ejecucion}` hasta que termine. Guardar por caso la 
 las citas visibles. Conservar los tres registros del mismo release, cada uno en su
 archivo, e identificar los recorridos de GraphRAG convencional y con fondos.
 Los resultados de ensayo alterado o desconectado se identifican como tales.
-No hay `id_ejecucion` reales de esta extensión en esta entrega.
+La aceptación real del 30-11-2026 aprobó los tres casos (33/33 controles); los IDs y JSON constan en el [README de evidencias GraphRAG](../../../../evidencias/ampliacion-graphrag/README.md). La reversión e idempotencia de escritura siguen acreditadas solo por simulación; no se ejecutó una reversión real innecesaria.

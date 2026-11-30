@@ -12,7 +12,7 @@ Las capturas históricas de esta carpeta corresponden a ejecuciones previas.
 El RAG documental recupera fragmentos de la política como respaldo del
 tope y su cita. [GraphRAG](../ampliacion-graphrag/README.md) recupera de Neo4j
 los recorridos por cargo y por fondo; el catálogo local valida su integridad.
-La aceptación del release v2 con `id_ejecucion` real sigue pendiente.
+La aceptación funcional con catálogo v2 quedó aprobada el 30-11-2026: tres casos por `/chat`, con identificadores distintos y 33/33 controles. Véase la sección final.
 
 ## Resultados reales históricos, informados por el operador (25-11-2026)
 
@@ -58,17 +58,14 @@ Los artefactos simulados y los IDs de pruebas offline no acreditan Heroku.
 El operador informó que entregó las credenciales al equipo por separado;
 eso no acredita que las Config Vars estén instaladas o funcionen.
 
-**Pendiente documental:** obtener la salida original con el texto de los
-fragmentos recuperados y sus fuentes (P02/P03, si se conserva). Para lo
-pendiente en remoto, véase la
+**Límite documental:** no se conserva aquí la salida original de los fragmentos brutos P02/P03. Los JSON finales contienen la respuesta, fuente y registro, no el texto bruto del índice. Para el alcance y controles pendientes, véase la
 [matriz de cumplimiento](../ampliacion-graphrag/matriz-cumplimiento.md).
 
-## Captura integral pendiente (operador autorizado)
+## Procedimiento reproducible de captura integral (operador autorizado)
 
 Desde `tarea-final-c2/`, ejecutar **localmente contra** el principal en Heroku
 (no dentro de un dyno), en PowerShell interactivo. Ingresar el origen HTTPS
-exacto confirmado por Sebastián, sin ruta, consulta ni credenciales; la URL
-del principal de C2 no consta en el README del proyecto.
+exacto confirmado por Sebastián, sin ruta, consulta ni credenciales; consultar el README principal.
 
 ```powershell
 $origen = Read-Host 'Origen HTTPS autorizado del principal de C2 en Heroku'
@@ -109,7 +106,7 @@ correlacionado por ID si se usa para demostrar despliegue. El JSON no incluye
 los fragmentos brutos recuperados ni sustituye una captura de Neo4j.
 Revisar manualmente los JSON antes de versionarlos: el filtro no cubre todo
 dato personal (por ejemplo, correos o rutas locales en texto libre). El
-capturador se prueba con HTTP simulado; la captura real de v2 está pendiente.
+capturador tiene pruebas HTTP simuladas y una captura real de v2 aprobada el 30-11-2026.
 
 
 ## Evidencia integrada del equipo (26-11-2026)
@@ -149,3 +146,16 @@ No acredita Heroku, H03 real ni la extension de fondos.
 
 Esta ejecucion acredita la version desplegada anterior
 a las mejoras del PR #119. No acredita H03 en el nuevo release.
+
+## Aceptación real final en Heroku — 30/11/2026
+
+- Caso documental: «¿Cuál es el tope de hotel para un viaje externo (P03)?».
+- ID: `d1147fc6-7e7d-48dc-abeb-68d08a4b1dfd`. HTTP 202 → 200; ruta `consulta_politica`, estado `ok`.
+- `buscar_politica`; $325.000 CLP por documento; cita `datos/politica_ficticia.md#P03`.
+- Duración del servidor: 1906 ms; 11/11 controles aprobados.
+- [Evidencia JSON](captura-20261130T150932639027Z-rag-documental.json).
+- SHA-256 del archivo local original: `a451204beaf4813afee71feb3f8f3adb8055d5f67c7d154030a0a2b0a076497d`.
+
+Los otros dos casos, con la misma política P03, están en [GraphRAG](../ampliacion-graphrag/README.md). Los tres tienen identificadores distintos y registro cotejado por ID; no enviaron gastos ni imágenes, no delegaron A2A ni emitieron veredictos. La captura fue realizada contra el principal autorizado documentado por el equipo; v33 es el release informado en el README principal, no un dato devuelto por el capturador.
+
+**Alcance de H03:** las pruebas offline de integridad y la recuperación funcional están aprobadas. No se acredita aquí la verificación específica de Redis mediante TLS ni una exportación de fragmentos brutos. No se cambió el índice compartido.

@@ -24,12 +24,7 @@ si se pide Analista de Operaciones, informa incompatibilidad sin consultar
 Neo4j ni Redis. El saldo inicial ficticio proviene de la referencia
 versionada; el saldo actual corresponde al MCP.
 
-La ampliación sigue deshabilitada (`CONSULTA_FONDOS_HABILITADA=0` o ausente).
-Sebastián la habilitará con `CONSULTA_FONDOS_HABILITADA=1` mediante Config Vars,
-después de verificar la migración y el release compatible. Quedan pendientes la
-[migración](../../src/conocimiento/grafo/prototipo_fondos/MIGRACION.md)
-(v1: 24/27; v2: 24/32 base más 1/1 de extensión), el despliegue y la
-captura autenticada con `id_ejecucion` real.
+La extensión está deshabilitada por defecto en el código. En el principal de Heroku quedó habilitada tras la migración real del 29-11-2026, como acreditan las consultas del 30-11-2026. La verificación real de v2 se documenta en [09-migracion-v2-real.md](09-migracion-v2-real.md).
 
 ## Resultados reales históricos, informados por el operador (25-11-2026)
 
@@ -130,14 +125,7 @@ credenciales, correos, URI de servicios ni datos personales en el CSV.
 comparación de identidades para la idempotencia; consulta tabular completa
 sin truncar y trazas originales 7/7 y 5/5, si se conservan.
 
-**Pendiente en Heroku:** el [capturador](../ampliacion-rag/README.md) ejecutará
-el control RAG documental, el GraphRAG convencional de Jefe de tienda y el GraphRAG
-con fondos para FR-020. Los tres citan P03 y $325.000 CLP por documento. El
-convencional exige el recorrido por cargo; el de fondos, el camino completo desde
-FR-020, el supuesto v2 y la comparación con $20.000 de saldo inicial ficticio,
-sin deducir el precio de la noche ni el saldo operativo. Cada caso requiere su
-propio ID, registro y archivo.
-
+**Aceptación final en Heroku:** el capturador ejecutó los tres casos el 30-11-2026. Todos aprobaron sus 11 controles y tienen su propio ID, respuesta y registro. Véase la sección final.
 
 ## Aceptacion real Heroku - 28/11/2026
 
@@ -166,7 +154,26 @@ La ampliacion FR-020 requiere migracion y despliegue v2.
 - SHA256: 8ce762fc6fcbbef568dea0a5e2dd2ec972d9c8984b194484efe355af85fec98d.
 - Escrituras en Neo4j: 0.
 - Inventario objetivo v2: 25 nodos y 33 relaciones.
-- Migracion y restauracion real: pendientes.
+- En esta preparación histórica aún no se había ejecutado la migración. Fue completada el 29-11-2026; la restauración real no fue necesaria ni ejecutada.
 
 El respaldo permanece fuera del repositorio.
 No constituye un backup nativo completo de Aura.
+
+## Aceptación real final en Heroku — 30/11/2026
+
+Migración v2 real: 25 nodos y 33 relaciones, huella íntegra y cuatro consultas directas de topes aprobadas. [Informe de migración](09-migracion-v2-real.md).
+
+| Caso | ID de ejecución | Herramientas | Duración servidor | Evidencia |
+|---|---|---|---:|---|
+| RAG documental | `d1147fc6-7e7d-48dc-abeb-68d08a4b1dfd` | `buscar_politica` | 1906 ms | [JSON](../ampliacion-rag/captura-20261130T150932639027Z-rag-documental.json) |
+| GraphRAG convencional | `ea94c3f5-9457-46a2-9c3b-95712b2b417b` | `tope_para`, `buscar_politica` | 2271 ms | [JSON](captura-20261130T150932639027Z-graphrag-convencional.json) |
+| GraphRAG con fondos | `87af96b8-9972-41bb-abda-3a38aecde2f9` | `recorrido_fondo`, `buscar_politica` | 2685 ms | [JSON](captura-20261130T150932639027Z-graphrag-fondos.json) |
+
+**3/3 PASS, 33/33 controles.** POST `/chat` 202, GET `/registro` 200, ruta `consulta_politica`, estado `ok`, cita P03 y $325.000 CLP por documento en los tres casos. El convencional muestra Jefe de tienda → Jefatura → P03:hotel. El de fondos recupera FR-020 → Jefe de tienda → Jefatura → P03:hotel → Tope, con el supuesto académico confirmado, y compara con $20.000 de saldo inicial ficticio del JSON de fondos. No conoce el saldo operativo ni el precio de una noche y no autoriza gastos.
+
+SHA-256 de los archivos locales originales:
+
+- Convencional: `0166bfbf19fbde2954d871a533855cfc2b00c021bac727914dde782c22bf6e54`.
+- Fondos: `64e2ec8f2587b98ae09f2fea36a010238e2b220133d9484755bf55b83077bb1c`.
+
+Las capturas anteriores se conservan como historial v1. Los hashes corresponden a los bytes originales locales antes de cualquier normalización de saltos de línea de Git. H03 con TLS y reversión real no acreditados; no bloquean por sí solos la evidencia funcional presentada.
