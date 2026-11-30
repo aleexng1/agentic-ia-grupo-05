@@ -47,10 +47,9 @@ PY
 }
 ```
 
-> **Qué hay en Heroku:** el release v30 (commit `cfc7110`, 2026-11-29). Lo que se unió después
-> (#129 a #133) es documentación, pruebas y evidencia, salvo la ruta `reposicion_fondo` (#133),
-> que **todavía no está desplegada: PENDIENTE (Sebastián)**. Los comandos de esta sección se
-> probaron contra Heroku el 2026-11-29; los ids de esas corridas van en cada bloque.
+> **Qué hay en Heroku:** la release v33 (2026-11-29). Comprobado desde afuera, trae el #119
+> (GraphRAG con fondos, con Neo4j ya migrado) y el #133 (`reposicion_fondo` con n8n). Los comandos
+> de esta sección se probaron contra Heroku el 2026-11-29; los ids de esas corridas van en cada bloque.
 
 ### a) Dos recorridos del router (consulta y revisión)
 
@@ -205,11 +204,11 @@ muestra las tres rutas por `/chat` en Heroku con sus ids:
 | Ampliación | Puntos | Estado |
 |---|---|---|
 | RAG documental | 0,5 | Funciona en Heroku (bloque a); evidencia propia **PENDIENTE (Eduardo)** |
-| GraphRAG | 1,0 | El #119 (fondos en GraphRAG) está en `main`; **PENDIENTE**: migrar Neo4j (Eduardo), desplegar (Sebastián) y la evidencia (Eduardo) |
+| GraphRAG | 1,0 | Funciona en Heroku (v33, Neo4j migrado, consulta de fondos prendida); evidencia final **PENDIENTE (Eduardo)** |
 | MCP | 0,5 | Lista, con evidencia en Heroku |
-| n8n A2A (respaldo) | 1,0 | Lista en local contra el n8n del grupo; en Heroku **PENDIENTE (Sebastián)** |
+| n8n A2A (respaldo) | 1,0 | Lista: evidencia completa en local y funciona en Heroku (v33) |
 | Evaluación con golden set | 0,5 | Lista: 57/57 |
-| Memoria persistente | 0,5 | **Lista para capturar** (probada en local); la captura en Heroku, **PENDIENTE (Sebastián)** |
+| Memoria persistente | 0,5 | Lista: **Cumple** en Heroku (v33) |
 
 **RAG documental.** La política está indexada en Redis y `buscar_politica` responde citando la
 fuente: es la consulta del bloque a).
@@ -217,12 +216,18 @@ fuente: es la consulta del bloque a).
   ([README](evidencias/ampliacion-rag/README.md)).
 - **PENDIENTE (Eduardo):** correrlo y dejar la evidencia en `evidencias/ampliacion-rag/`.
 
-**GraphRAG** (Neo4j: cargo → nivel → categoría → tope). **PENDIENTE (Eduardo):**
-- el #119 ya está en `main`. Quedan, en orden: migrar Neo4j (Eduardo), desplegar con
-  `CONSULTA_FONDOS_HABILITADA=true` (Sebastián) y capturar la consulta por `/chat` (Eduardo)
-  ([despliegue.md §4](docs/despliegue.md));
-- **hasta que se migre, nadie corre el GraphRAG de `main` contra Neo4j**: el catálogo v2 no convive con Neo4j v1;
-- estado en [ampliacion-graphrag/README.md](evidencias/ampliacion-graphrag/README.md).
+**GraphRAG** (Neo4j: fondo → cargo → nivel → categoría → tope). Funciona en Heroku desde la v33:
+```bash
+chat '{"texto":"¿Cuál es el tope de hotel para un Jefe de tienda en un viaje externo?"}'; registro
+chat '{"texto":"¿Le alcanza el fondo FR-020 a su responsable para una noche de hotel en un viaje externo (P03)?"}'; registro
+```
+- La primera usa `tope_para`, con el recorrido Jefe de tienda → Jefatura → P03:hotel y $325.000
+  (`ac1893cf-…`).
+- La segunda usa `recorrido_fondo`, con FR-020 → Jefatura → P03:hotel y el contraste con el
+  documento (`e92d67d8-…`).
+- **PENDIENTE (Eduardo):** las evidencias finales por `/chat`, con `capturar_consultas.py`
+  ([despliegue.md §4](docs/despliegue.md)). Estado en
+  [ampliacion-graphrag/README.md](evidencias/ampliacion-graphrag/README.md).
 
 **MCP.** `consultar_fondo` corre por un servidor MCP (stdio) dentro del principal.
 - La revisión de GS-01 del bloque a) lo usa: aparece en `herramientas_usadas`.
@@ -238,10 +243,9 @@ verificación de boletas:
    (total, por cuenta contable y detalle).
 3. Usa la respuesta, después de revisar que el total calce.
 
-- **En Heroku: PENDIENTE (Sebastián)**: desplegar `main` y cargar `N8N_WEBHOOK_URL` y
-  `TOKEN_A2A_N8N` ([despliegue.md](docs/despliegue.md)). Cuando esté:
-  `chat '{"texto":"¿Cuánto hay que reponer al fondo FR-001?"}'` y después `registro`. Debe dar
-  `ruta = reposicion_fondo`, `hubo_a2a = true` y la solicitud `REP-FR001-…`.
+- **En Heroku** (v33): `chat '{"texto":"¿Cuánto hay que reponer al fondo FR-001?"}'` y después
+  `registro`. Da `ruta = reposicion_fondo`, `hubo_a2a = true` y la solicitud `REP-FR001-…` con
+  `total_calza = true`. El 2026-11-29: `8042dfd9-…`, ejecución n8n `3633`.
 - **Evidencia (local contra el n8n del grupo):**
   [evidencias/ampliacion-n8n/](evidencias/ampliacion-n8n/README.md). Trae el encargo, la ejecución
   n8n `3630` sacada por su API, el resultado usado en `/chat` y en `ejecuciones`, la seguridad del
@@ -267,10 +271,15 @@ el checkpointer de LangGraph y sobrevive a un reinicio. Se demuestra con el sald
 4. hilo B nuevo, el mismo pasaje → **aprobar**, porque parte de $20.000.
 
 - El hilo B es el control: la misma entrada decide distinto solo por el estado guardado.
+- **Evidencia en Heroku (v33): [01-memoria-persistente.md](evidencias/ampliacion-memoria/01-memoria-persistente.md),
+  «Cumple».** Trae:
+  - los hilos `memoria-A-1130004938` y `memoria-B-1130004938`;
+  - `c186395d-…`: APROBAR, $20.000 → $5.000;
+  - el reinicio, con `heroku ps:restart`;
+  - `0c553b16-…`: OBSERVAR por RG-08, con $5.000 guardados;
+  - `e7669b05-…`: APROBAR, $20.000 → $12.000.
 - Script, cómo correrlo y por qué: [evidencias/ampliacion-memoria/](evidencias/ampliacion-memoria/README.md).
-  En local cumple ([00-prueba-local.md](evidencias/ampliacion-memoria/00-prueba-local.md)).
-- **PENDIENTE (Sebastián):** correrlo contra Heroku (`heroku ps:restart` entre el turno 1 y el 2), lo que
-  genera `01-memoria-persistente.md`.
+  La prueba local, en [00-prueba-local.md](evidencias/ampliacion-memoria/00-prueba-local.md).
 
 ---
 
@@ -467,6 +476,10 @@ Más decisiones, con su porqué: [docs/decisiones-alex.md](docs/decisiones-alex.
   por cabecera de n8n, y rechaza sin ejecutar el flujo. El principal trata los dos igual.
 - **Fecha en la reposición.** La tabla de veredictos no guarda la fecha del gasto, así que la
   solicitud de reposición usa la fecha de aprobación.
+- **Qué recuerda la memoria.** Lo que sobrevive a un reinicio es el estado del fondo de cada
+  conversación: el saldo y los gastos aprobados de ese hilo. El gasto en revisión no se conserva:
+  si el turno siguiente no lo vuelve a enviar, no se revisa de nuevo. Una conversación nueva parte del
+  saldo inicial del fondo (contratos §9).
 - **Lo que todavía no está en Heroku o no tiene evidencia** va marcado como **PENDIENTE (dueño)**
   en la sección 2 y en [docs/mapa-evidencias.md](docs/mapa-evidencias.md).
 
@@ -481,7 +494,7 @@ Según `docs/reparto.md` y los PR unidos a `main` (`gh pr list --state merged`).
 | **Alex** (`aleexng1`) | Caso y contratos, router y grafo principal, verificador A2A, golden set y evaluador, evidencias, README, ampliación n8n | 28: #92, #93 (estructura y pauta); #96, #97, #98 (router, verificador, golden set); #101, #102, #114 (evaluador y corrida 57/57); #104 (canal A2A con token); #106, #107, #120, #122, #123 (`/chat` asíncrono, tope, `detail`, tiempo del router, `sin_ruta`); #105, #116, #124, #125, #128, #130, #131 (documentación, diagnóstico, trazas); #109, #110, #113, #117, #127, #132 (evidencias y pruebas); #133 (ampliación n8n) |
 | **Matías Muñoz** (`MatiasmunozB`) | `revisar_gasto` (ReAct y parada), juez, seguridad y MCP de fondos | 9: #95 (ReAct, MCP y seguridad); #103, #108 (piso por verificación, `hora_limite`, juez solo al aprobar); #121, #126 (tiempo máximo y respaldo «pegajoso»); #112, #115, #118, #129 (evidencias de seguridad, ReAct y MCP en Heroku) |
 | **Eduardo Basaure** (`ebasaurep-eng`) | RAG, GraphRAG, `consulta_politica` y chat web | 3: #99 (RAG, GraphRAG, consulta y chat web); #111 (web asíncrona y validación RAG/GraphRAG); #119 (fondos en GraphRAG, capturador final y la ruta `reposicion_fondo` en la web) |
-| **Sebastián Mardones** (`Sebamardones`) | Heroku, Postgres, resiliencia y memoria | 1: #94 (persistencia en Postgres, respaldo de modelo y memoria). Además, el despliegue de las dos apps en Heroku (release v30) |
+| **Sebastián Mardones** (`Sebamardones`) | Heroku, Postgres, resiliencia y memoria | 1: #94 (persistencia en Postgres, respaldo de modelo y memoria). Además: la evidencia de memoria persistente contra Heroku (integrada en el #137) y el despliegue de las dos apps en Heroku (hasta la release v33) |
 
 ---
 
