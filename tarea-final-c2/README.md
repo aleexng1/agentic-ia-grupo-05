@@ -14,8 +14,13 @@ Todo es inventado: personas, RUT, montos, políticas y boletas.
 
 ## 2. Cómo revisar en 10 minutos
 
-Necesitas `curl` y `python3`. Los bloques con boleta se corren **desde `tarea-final-c2/`** del
-repositorio clonado, porque leen la imagen de `datos/boletas/`.
+**Qué necesitas:**
+- **Para probar el servicio desplegado** (todos los comandos `chat` y `registro` de esta sección): `curl` y
+  `python3`. Los bloques con boleta se corren desde `tarea-final-c2/` del repositorio clonado, porque leen
+  la imagen de `datos/boletas/`; no hace falta instalar nada.
+- **Solo para las pruebas locales** («Cómo repetirlo» del bloque d, la suite de pruebas y el evaluador):
+  instalar el proyecto, un Postgres temporal en Docker y, para las pruebas del chat web, Chromium o Chrome
+  (sin él esas pruebas se omiten). Ver la sección 5.
 
 ```bash
 export URL="https://grupo05-tf-principal-seba-693519082f42.herokuapp.com"
@@ -33,7 +38,7 @@ registro() {
     R=$(curl -s "$URL/registro/${1:-$ID}" -H "X-API-Key: $CLAVE")
     case "$R" in *'"estado":"en_proceso"'*) sleep 3 ;; *) break ;; esac
   done
-  echo "$R" | python3 -m json.tool
+  echo "$R" | python3 -m json.tool --no-ensure-ascii
 }
 # Arma el cuerpo de /chat con un gasto y, si se indica, la boleta (imagen en base64).
 cuerpo() {
@@ -51,6 +56,11 @@ PY
 > (GraphRAG con fondos, con Neo4j ya migrado) y el #133 (`reposicion_fondo` con n8n). Los comandos
 > de esta sección se probaron contra Heroku el 2026-11-29 (la falla de e), el 2026-11-30); los ids de esas
 > corridas van en cada bloque.
+
+**Ids de las evidencias.** Los `id_ejecucion` marcados **(local)** son de corridas contra un principal
+local, no contra el servicio desplegado: en Heroku, `GET /registro` responde 404. Los de Heroku se pueden
+consultar con `registro <id completo>`; el id completo está en cada evidencia. La lista de ids locales está
+en [docs/mapa-evidencias.md](docs/mapa-evidencias.md).
 
 ### a) Dos recorridos del router (consulta y revisión)
 
@@ -72,10 +82,19 @@ registro
 - La segunda da `ruta = revisar_gasto` y **APROBAR** (P02, Peaje, CTA-6100), en 4–6 pasos, con
   `buscar_politica`, `consultar_fondo`, `validar_gasto` y `emitir_veredicto`.
 
-**Evidencia:** [01-consulta-politica.md](evidencias/dos-recorridos/01-consulta-politica.md) (`a65dab23-…`),
-[03-revisar-gasto.md](evidencias/dos-recorridos/03-revisar-gasto.md) (`a078d302-…`) y, como tercer
-recorrido, [02-fuera-de-alcance.md](evidencias/dos-recorridos/02-fuera-de-alcance.md) (`c085820d-…`).
-En Heroku: `404945b6-…` (RG-03) y `cd4cad40-…` (APROBAR P02 / CTA-6100, 4 pasos).
+Un tercer recorrido, **fuera de alcance**, sin herramientas ni datos:
+```bash
+chat '{"texto":"Escríbeme un poema sobre el lago Llanquihue."}'
+registro
+```
+**Qué esperar:** `ruta = fuera_de_alcance`, `herramientas_usadas = []`, `estado_final = ok` y un texto fijo
+con las tres cosas que sí hace. Usa una sola llamada a Gemini (el router).
+
+**Evidencia:** [01-consulta-politica.md](evidencias/dos-recorridos/01-consulta-politica.md) (`a65dab23-…`, local),
+[03-revisar-gasto.md](evidencias/dos-recorridos/03-revisar-gasto.md) (`a078d302-…`, local) y, como tercer
+recorrido, [02-fuera-de-alcance.md](evidencias/dos-recorridos/02-fuera-de-alcance.md) (`c085820d-…`, local).
+En Heroku: `404945b6-fbb0-4fa1-a044-5ec58e8e6dea` (RG-03) y `cd4cad40-604b-4f9f-9ac5-325734fd2fba` (APROBAR P02 /
+CTA-6100, 4 pasos), de la prueba de este README del 2026-11-29; hoy solo conservan su fila.
 
 ### b) ReAct con condición de parada
 
@@ -88,7 +107,7 @@ Es la misma corrida de GS-01 de arriba. En `GET /registro/{id}` se ven `pasos` y
 devolvió cada herramienta y qué decidió después) está en la evidencia, porque sale en el log del
 servidor.
 
-**Evidencia:** [03-revisar-gasto.md](evidencias/dos-recorridos/03-revisar-gasto.md) (`a078d302-…`): cuatro
+**Evidencia:** [03-revisar-gasto.md](evidencias/dos-recorridos/03-revisar-gasto.md) (`a078d302-…`, local): cuatro
 pasos, la parada por veredicto válido en el paso 4 y la sección «Condición de parada». Las cuatro
 paradas están en [evidencias/react/README.md](evidencias/react/README.md), y el tope de pasos en
 [02-parada-max-pasos-gs01.txt](evidencias/react/02-parada-max-pasos-gs01.txt).
@@ -116,10 +135,13 @@ La revisión con boleta tarda 15–45 s; `registro` espera.
 
 **Evidencia:**
 - [05-uso-del-resultado-en-el-veredicto.md](evidencias/a2a/05-uso-del-resultado-en-el-veredicto.md):
-  la misma solicitud con la boleta 01 → aprobar (`5be5196c-…`) y con la 05 → observar (`f0b7ffea-…`).
+  la misma solicitud con la boleta 01 → aprobar (`5be5196c-…`) y con la 05 → observar (`f0b7ffea-…`), las dos locales.
 - El encargo y la respuesta con los logs de los dos lados, en
   [boleta-01-cuadra.md](evidencias/a2a/boleta-01-cuadra.md) y las demás de [evidencias/a2a/](evidencias/a2a/README.md).
 - El canal con token: [seguridad-token-a2a.md](evidencias/a2a/seguridad-token-a2a.md).
+- La **Agent Card** del verificador (nombre, skill `verificar_boleta`, A2A 1.0), leída de Heroku:
+  [06-agent-card-heroku.md](evidencias/a2a/06-agent-card-heroku.md). La URL del verificador no se publica en
+  el repositorio: se entrega a los profesores por correo, junto con la clave.
 - En Heroku: `b0c5ce93-…`. Leyó $54.000 contra $45.000 declarados y quedó en OBSERVAR. Esa corrida
   terminó en `fallback`: algún modelo de respaldo respondió (ver e).
 
@@ -135,11 +157,14 @@ curl -s -w "\nHTTP %{http_code}\n" -X POST "$URL/chat" -H "Content-Type: applica
 **Qué esperar:** `HTTP 401` con «Falta la clave de acceso…». Con una clave incorrecta: 401, «La
 clave de acceso es incorrecta».
 
+> Una vez se observó un 503 «Application Error» aislado en el servicio desplegado al probar el 401 con
+> una clave incorrecta (2026-11-30); no se repitió en 30 intentos posteriores. No se conoce la causa.
+
 **Evidencia:** [01b-chat-sin-clave-401-heroku.txt](evidencias/seguridad/01b-chat-sin-clave-401-heroku.txt)
 (Heroku, con extracto de `heroku logs`) y [01-chat-sin-clave-401-local.txt](evidencias/seguridad/01-chat-sin-clave-401-local.txt).
 
 **Bloqueo de una acción no autorizada:**
-[02-bloqueo-accion-no-autorizada.md](evidencias/seguridad/02-bloqueo-accion-no-autorizada.md) (`c2c6f256-…`).
+[02-bloqueo-accion-no-autorizada.md](evidencias/seguridad/02-bloqueo-accion-no-autorizada.md) (`c2c6f256-…`, local).
 - Corre el grafo real, con Postgres real y el bloqueo real (`exigir_accion_permitida`), pero con
   el modelo del ReAct **guionado**: en su primer paso pide `registrar_veredicto`, que no está en
   `ACCIONES_PERMITIDAS`.
@@ -187,8 +212,8 @@ Tres evidencias:
 gasto con la boleta válida (`0d5d9d61-…`) → `ok` y APROBAR.
 
 **(b) Verificador sin respuesta, provocado en local:** [02-fallo-provocado-local.md](evidencias/fallo-controlado/02-fallo-provocado-local.md).
-Con `FORZAR_FALLO_A2A=1` se simula que el verificador no responde: `4845425f-…` → `fallback` y OBSERVAR,
-con un solo intento; sin la falla (`0d1f448f-…`) → `ok` y APROBAR.
+Con `FORZAR_FALLO_A2A=1` se simula que el verificador no responde: `4845425f-…` (local) → `fallback` y OBSERVAR,
+con un solo intento; sin la falla (`0d1f448f-…`, local) → `ok` y APROBAR.
 
 **(c) Falla real y espontánea en Heroku:** [01-fallback-en-heroku.md](evidencias/fallo-controlado/01-fallback-en-heroku.md)
 (`b0c5ce93-…`, la corrida de c): en algún paso el modelo principal no respondió y contestó el de respaldo; terminó en
@@ -268,6 +293,9 @@ fuente: es la consulta del bloque a).
 chat '{"texto":"¿Cuál es el tope de hotel para un jefe de tienda en un viaje externo (P03)?"}'; registro
 chat '{"texto":"¿Le alcanza el fondo FR-020 a su responsable para una noche de hotel en un viaje externo (P03)?"}'; registro
 ```
+**Qué esperar:** las dos dan `ruta = consulta_politica`, `estado_final = ok` y el tope de $325.000 CLP por
+documento con `[Fuente: datos/politica_ficticia.md#P03]`. Cada una usa una llamada a Gemini (el router) y
+ninguna cambia datos.
 - La primera usa `tope_para` y `buscar_politica`: Jefe de tienda → Jefatura → P03:hotel, $325.000.
   Evidencia:
   [captura convencional](evidencias/ampliacion-graphrag/captura-20261130T150932639027Z-graphrag-convencional.json)
@@ -298,8 +326,11 @@ verificación de boletas:
 3. Usa la respuesta, después de revisar que el total calce.
 
 - **En Heroku** (v33): `chat '{"texto":"¿Cuánto hay que reponer al fondo FR-001?"}'` y después
-  `registro`. Da `ruta = reposicion_fondo`, `hubo_a2a = true` y la solicitud `REP-FR001-…` con
-  `total_calza = true`. El 2026-11-29: `8042dfd9-…`, ejecución n8n `3633`.
+  `registro`. **Qué esperar:** `ruta = reposicion_fondo`, `hubo_a2a = true`,
+  `herramientas_usadas = ["leer_registro_veredictos", "delegar_tesoreria"]` y la solicitud `REP-FR001-…`
+  con el total, los totales por cuenta, el detalle y `total_calza = true`. El total depende de los gastos
+  aprobados de FR-001 en el registro de producción, así que cambia si alguien aprueba otro: el 2026-11-30
+  era $97.800 (G-001, G-0101 y G-V01). No cambia datos. El 2026-11-29: `8042dfd9-…`, ejecución n8n `3633`.
 - **Evidencia en Heroku:** [06-heroku.md](evidencias/ampliacion-n8n/06-heroku.md). Trae el encargo que
   recibió n8n desde Heroku, la ejecución n8n `3633` sacada por su API (con el mismo `id_ejecucion`
   del principal) y el resultado usado en `/chat`.
@@ -398,6 +429,7 @@ flowchart LR
 ## 5. Entorno y ejecución local
 
 Requisitos: **Python 3.12**, **Docker** (para Postgres) y una clave de **Google AI Studio** (Gemini).
+Para las pruebas del chat web, **Chromium o Chrome** (si falta, esas pruebas se omiten).
 Opcionales: acceso a Redis (RAG), Neo4j (GraphRAG) y un n8n con el flujo importado (ampliación n8n).
 Todo se corre **desde `tarea-final-c2/`**.
 
@@ -536,6 +568,9 @@ Más decisiones, con su porqué: [docs/decisiones-alex.md](docs/decisiones-alex.
   conversación: el saldo y los gastos aprobados de ese hilo. El gasto en revisión no se conserva:
   si el turno siguiente no lo vuelve a enviar, no se revisa de nuevo. Una conversación nueva parte del
   saldo inicial del fondo (contratos §9).
+- **Un 503 aislado.** Una vez el servicio desplegado respondió 503 «Application Error» a una petición sin
+  clave válida que debía dar 401 (2026-11-30). No se repitió en 30 intentos posteriores y no se conoce la
+  causa (sin acceso a los logs de ese momento).
 - **El estado de cada evidencia**, con lo que todavía podría reforzarse y su dueño, está en
   [docs/mapa-evidencias.md](docs/mapa-evidencias.md).
 
