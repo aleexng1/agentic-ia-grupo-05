@@ -142,7 +142,7 @@ sin truncar y trazas originales 7/7 y 5/5, si se conservan.
 - [Evidencia JSON](captura-20261128T215855Z.json).
 
 Corresponde al GraphRAG v1 desplegado.
-La ampliacion FR-020 requiere migracion y despliegue v2.
+Al 28/11, la ampliacion FR-020 requeria migracion y despliegue v2; ambos se completaron despues (ver la seccion final).
 
 ## Preparacion de migracion v2 - 28/11/2026
 
