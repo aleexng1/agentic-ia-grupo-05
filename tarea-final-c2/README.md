@@ -167,9 +167,10 @@ demostradas así:
   `estado_final = "fallback"`.
 - **n8n caído** (ampliación): [05-falla-n8n.md](evidencias/ampliacion-n8n/05-falla-n8n.md), con
   `detail` «No se pudo generar la solicitud de reposición: …» y sin total.
-- **Respaldo del modelo (Gemini):** **PENDIENTE (Sebastián)**. Falta la evidencia con
-  `GET /registro/{id}` y el extracto de `heroku logs`. La corrida `b0c5ce93-…` de c) terminó en
-  `fallback` en Heroku; su log diría qué modelo respondió.
+- **Respaldo del modelo (Gemini):** **PENDIENTE (Sebastián)**, la evidencia en `evidencias/fallo-controlado/`.
+  Hay una candidata: la corrida `b0c5ce93-…` de c) terminó en `fallback` en Heroku con el resultado
+  correcto (OBSERVAR). Falta su `GET /registro/{id}` y el extracto de `heroku logs` que muestre qué
+  modelo respondió.
 - Cada caso de falla tiene su `detail` en `GET /registro/{id}` (tabla en
   [contratos §2](docs/contratos.md)) y su prueba en `tests/` (por ejemplo,
   `tests/test_detail_sin_veredicto.py`).
@@ -194,16 +195,18 @@ curl -s -o /dev/null -w "%{http_code}\n" "$URL/registro/00000000-0000-0000-0000-
 
 El chat web está en `$URL/` y pide la misma clave.
 
-**Evidencia:** `evidencias/despliegue/` **PENDIENTE (Sebastián)**: URL, `/health`, `/chat` con
-`GET /registro/{id}` y el extracto de `heroku logs`. Mientras tanto, el diagnóstico del 2026-11-29
-muestra las tres rutas por `/chat` en Heroku con sus ids:
-[diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md).
+**Evidencia:** `evidencias/despliegue/` **PENDIENTE (Sebastián)**: la release v33, la URL, `/health`,
+un `/chat` con su `GET /registro/{id}` y el extracto de `heroku logs`. Mientras tanto, ya hay
+corridas por `/chat` en Heroku con sus ids:
+- el diagnóstico del 2026-11-29, con las tres rutas: [diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md);
+- la reposición en v33: [06-heroku.md](evidencias/ampliacion-n8n/06-heroku.md);
+- la memoria en v33: [01-memoria-persistente.md](evidencias/ampliacion-memoria/01-memoria-persistente.md).
 
 ### Ampliaciones declaradas
 
 | Ampliación | Puntos | Estado |
 |---|---|---|
-| RAG documental | 0,5 | Funciona en Heroku (bloque a); evidencia propia **PENDIENTE (Eduardo)** |
+| RAG documental | 0,5 | Lista: captura por `/chat` en Heroku con `id_ejecucion` y fuente |
 | GraphRAG | 1,0 | Funciona en Heroku (v33, Neo4j migrado, consulta de fondos prendida); evidencia final **PENDIENTE (Eduardo)** |
 | MCP | 0,5 | Lista, con evidencia en Heroku |
 | n8n A2A (respaldo) | 1,0 | Lista: evidencia completa en local y funciona en Heroku (v33) |
@@ -212,9 +215,11 @@ muestra las tres rutas por `/chat` en Heroku con sus ids:
 
 **RAG documental.** La política está indexada en Redis y `buscar_politica` responde citando la
 fuente: es la consulta del bloque a).
+- **Evidencia en Heroku:** [captura-20261128T215855Z.json](evidencias/ampliacion-rag/captura-20261128T215855Z.json)
+  (`b1ddbaee-…`, PASS): tope de hotel en P02 con `[Fuente: datos/politica_ficticia.md#P02]`,
+  `buscar_politica` y la fila guardada.
 - Script de la evidencia: [capturar_consultas.py](evidencias/ampliacion-rag/capturar_consultas.py)
   ([README](evidencias/ampliacion-rag/README.md)).
-- **PENDIENTE (Eduardo):** correrlo y dejar la evidencia en `evidencias/ampliacion-rag/`.
 
 **GraphRAG** (Neo4j: fondo → cargo → nivel → categoría → tope). Funciona en Heroku desde la v33:
 ```bash
@@ -246,10 +251,12 @@ verificación de boletas:
 - **En Heroku** (v33): `chat '{"texto":"¿Cuánto hay que reponer al fondo FR-001?"}'` y después
   `registro`. Da `ruta = reposicion_fondo`, `hubo_a2a = true` y la solicitud `REP-FR001-…` con
   `total_calza = true`. El 2026-11-29: `8042dfd9-…`, ejecución n8n `3633`.
-- **Evidencia (local contra el n8n del grupo):**
-  [evidencias/ampliacion-n8n/](evidencias/ampliacion-n8n/README.md). Trae el encargo, la ejecución
-  n8n `3630` sacada por su API, el resultado usado en `/chat` y en `ejecuciones`, la seguridad del
-  webhook y la falla.
+- **Evidencia en Heroku:** [06-heroku.md](evidencias/ampliacion-n8n/06-heroku.md). Trae el encargo que
+  recibió n8n desde Heroku, la ejecución n8n `3633` sacada por su API (con el mismo `id_ejecucion`
+  del principal) y el resultado usado en `/chat`.
+- **Evidencia en local, contra el n8n del grupo:** [evidencias/ampliacion-n8n/](evidencias/ampliacion-n8n/README.md),
+  del 01 al 05. Trae el encargo, la ejecución `3630`, el resultado y la fila en `ejecuciones`, la
+  seguridad del webhook y la falla.
 - Flujo exportado e importación: [n8n/README.md](n8n/README.md).
 
 **Evaluación con golden set.** 57 casos: router, reglas de la política, gastos limpios y mal clasificados, verificación de boletas, fondos, seguridad, fuera de alcance y conversaciones de varios turnos.
