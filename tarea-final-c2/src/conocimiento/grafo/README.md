@@ -1,11 +1,9 @@
 # GraphRAG de rendiciones — Eduardo
 
-**Estado:** implementación y pruebas offline. La carga de ensayo y las
-consultas reales históricas se documentan como
-[resultados informados por el operador](../../../evidencias/ampliacion-graphrag/README.md).
+**Estado:** implementación, pruebas offline, migración real v2 y aceptación funcional por `/chat` aprobadas. Los resultados y sus límites se documentan en [evidencias GraphRAG](../../../evidencias/ampliacion-graphrag/README.md).
 El [catálogo v2](../../../datos/cargos_niveles.json) separa los hechos
 documentales de los supuestos organizacionales confirmados para el caso.
-La migración y la aceptación con servicios reales siguen pendientes.
+Migración real el 29-11-2026 (25 nodos y 33 relaciones); aceptación real el 30-11-2026 (3/3 casos, 33/33 controles).
 
 ## Modelo y procedencia
 
@@ -103,10 +101,7 @@ asignar nombres que empiezan por un dígito). Un valor vacío o con espacios se
 rechaza antes de abrir el driver. La validación local no comprueba que la base
 exista ni que la cuenta tenga acceso.
 
-**Pendiente de coordinación con Alex y Sebastián:** incorporar la variable
-opcional `NEO4J_DATABASE=neo4j` con un comentario en `.env.example`, y acordar
-la configuración de la base efectiva en despliegue y en los procesos de carga
-y lectura. No se modificó `.env.example`.
+La base efectiva se configura en el entorno del operador y del servicio según el README principal. No se publica su credencial ni se modifica `.env.example` en este cierre documental.
 
 1. Confirmar la versión del catálogo, las relaciones propuestas y el
    destino exacto con el grupo. Usar una base de ensayo autorizada
@@ -203,4 +198,4 @@ print(json.dumps({"consulta": [cargo, categoria], "recorrido": recorrido}, ensur
 Para la pauta, conservar la entrada, el recorrido observado con fuente y
 los conteos reales. La pregunta distintiva es: «¿Le alcanza el fondo FR-020 a
 su responsable para una noche de hotel en un viaje externo (P03)?». La captura
-por `/chat` con `id_ejecucion` queda pendiente de la validación del despliegue.
+por `/chat` con `id_ejecucion` está aprobada; consultar los JSON y los controles de aceptación en el README de evidencias.

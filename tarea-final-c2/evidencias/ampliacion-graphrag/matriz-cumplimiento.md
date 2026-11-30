@@ -1,71 +1,39 @@
 # Matriz de cumplimiento: RAG y GraphRAG
 
-Cierre para revisión del [PR #119](https://github.com/aleexng1/agentic-ia-grupo-05/pull/119),
-con base en el [commit `ede4b0e`](https://github.com/aleexng1/agentic-ia-grupo-05/commit/ede4b0e).
-Fuentes: [pauta](../../docs/pauta.md),
-[reparto](../../docs/reparto.md), [contrato](../../docs/contratos.md) y
-[mapa de Alex](../../docs/mapa-evidencias.md). El
-[issue #100](https://github.com/aleexng1/agentic-ia-grupo-05/issues/100)
-no se consultó en remoto: la columna de alcance se basa en las referencias
-versionadas y no certifica el estado del checklist de GitHub.
+Cierre al 30-11-2026. [PR #119](https://github.com/aleexng1/agentic-ia-grupo-05/pull/119) integrado; [issue #100](https://github.com/aleexng1/agentic-ia-grupo-05/issues/100). Referencias: [pauta](../../docs/pauta.md), [reparto](../../docs/reparto.md), [contratos](../../docs/contratos.md), [mapa del equipo](../../docs/mapa-evidencias.md).
 
-Se inspeccionaron localmente las cinco capturas sanitizadas de ejecuciones
-previas. No se observaron credenciales, correos, URI de servicios ni datos
-personales; los PNG no contienen bloques de metadatos ni datos tras
-`IEND`. La salida no sanitizada de RAG queda excluida por `.gitignore`,
-confirmado con `git check-ignore`. Estas capturas no son pruebas remotas
-nuevas ni sustituyen ejecuciones de `/chat` cotejadas por ID.
+## Responsabilidad propia
 
-El RAG documental aporta el monto normativo por documento y su cita. Neo4j
-recupera el recorrido relacional y el catálogo local valida su integridad.
-El [informe real de integridad](08-validacion-integridad-real.md) tiene
-alcance anterior a la ampliación con fondos. Los resultados históricos,
-las comprobaciones reales de H02/H06 y las pruebas offline se informan
-por separado, sin sumar conjuntos de casos superpuestos.
+| Criterio | Evidencia | Estado y límites |
+|---|---|---|
+| RAG documental (+0,5) | [JSON final](../ampliacion-rag/captura-20261130T150932639027Z-rag-documental.json), ID `d1147fc6-7e7d-48dc-abeb-68d08a4b1dfd` | PASS 11/11, fuente P03, $325.000; H03 offline aprobado, TLS específico no acreditado y fragmentos brutos no incluidos. |
+| GraphRAG: inventario y migración / H06 | [Informe real v2](09-migracion-v2-real.md) | 24/27 → 25/33, cambio confirmado, inventario y huella posterior verificados. Idempotencia de escritura y reversión de v2 probadas por simulación; no repetidas en producción. |
+| GraphRAG: recorrido por cargo / H02 | [JSON final](captura-20261130T150932639027Z-graphrag-convencional.json), ID `ea94c3f5-9457-46a2-9c3b-95712b2b417b` | PASS 11/11; Jefe de tienda → Jefatura → P03:hotel; cuatro consultas directas reales v2 aprobadas. |
+| GraphRAG: consulta distintiva FR-020 (+1,0 para toda la ampliación) | [JSON final](captura-20261130T150932639027Z-graphrag-fondos.json), ID `87af96b8-9972-41bb-abda-3a38aecde2f9` | PASS 11/11; camino completo recuperado de Neo4j, cita P03, supuesto académico y comparación con saldo inicial ficticio. No autoriza gasto. |
+| Chat web / despliegue (sin puntos propios para el frontend) | 89 pruebas del frontend aprobadas localmente; [evidencia de servicio desplegado](../despliegue/01-servicio-desplegado.md) y tres capturas finales autenticadas por API | El capturador acredita la API, no sustituye una prueba visual del navegador en Heroku. Evidencia de despliegue a cargo del equipo. |
 
-| Criterio / alcance local relacionado con #100 | Entrada, ejecución y resultado disponibles | ID real | Estado y evidencia faltante |
-|---|---|---|---|
-| RAG documental (+0,5) / H03 | Recuperacion real historica P02/P03. Ejecucion integrada RG-03 mediante /chat. H03 aprobado offline. | [ID real historico](../dos-recorridos/01-consulta-politica.md) | RAG integrado acreditado en version anterior. Pendientes H03 real con TLS y aceptacion Heroku. |
-| GraphRAG: carga, idempotencia e inventario (+1,0 para toda la ampliación) / H06 | H06 aprobado en Neo4j real mediante solo lectura: **24 nodos y 27 relaciones íntegros**, contrastados con el catálogo. Las dos cargas y la idempotencia `PASS` son resultados históricos informados. | No aplica a la lectura directa | **Inventario verificado:** faltan originales del plan, ambas cargas y comparación de identidades para la idempotencia. |
-| GraphRAG: recorrido Cargo → Nivel → Categoría → Tope | Capturas verificadas: recorrido Jefe de tienda/Hotel (4 nodos, 3 relaciones, 105 ms) y consulta tabular (15 registros, 89 ms). CSV original intacto: 15/15 en la validación previa. | No aplica a las consultas directas de Neo4j | **Verificado en Neo4j:** la captura tabular muestra parte de las filas y no deja ver la consulta completa; el CSV conserva las filas, no la consulta. |
-| GraphRAG: recorrido por cargo / integración con RAG / H02 | H02: **4/4 consultas reales históricas** por cargo y categoría en Neo4j v1. Offline, ambos cargos tienen P02 y P03 en v2. | No | Pendiente validar el inventario y los caminos de v2 en Neo4j real. |
-| GraphRAG: migración v1 ↔ v2 | Verificación real histórica de v1: 24/27 sin extensión. Transición, idempotencia, reversión y rechazo de diferencias probados con Neo4j simulado. | No aplica | Pendiente aplicar y verificar v2: 24/32 base + 1/1 extensión. |
-| GraphRAG: consulta distintiva con FR-020 | Offline: contraste RAG/GraphRAG con P03 ($325.000); solo GraphRAG recupera FR-020 → Jefe de tienda → Jefatura → P03:hotel → Tope y compara con $20.000 de saldo inicial ficticio. | No | Deshabilitada. Pendientes activación, despliegue, clasificación real del router y captura por API. |
-| Chat web y despliegue con registro (base, 0,5; chat sin puntos propios) | Capturador local revisado; la autenticación en Heroku sigue pendiente. | Pendiente | **Pendiente en esta revisión:** URL autorizada, release, `/health`, chat web con ruta/estado/`id_ejecucion`, `/registro` y log sanitizado. Coordinar con Sebastián. |
+Los tres casos finales: 3/3 PASS, 33/33 controles, IDs distintos, entrada, respuesta y fila cotejada. Regresión local previa del commit `1e22e1a`: 567 backend y 89 frontend, total 656 en dos corridas; 15 omitidas, 8 excluidas, 0 fallos. No se suman suites superpuestas.
 
-## Inventario publicable verificado
+## Evidencia histórica conservada
 
-| Tipo | Archivos |
+- [RAG: README y capturas históricas](../ampliacion-rag/README.md).
+- [GraphRAG: README, visualizaciones y CSV](README.md): cinco PNG sanitizados de ambas carpetas, CSV de 15 recorridos v1, y [validación real histórica H02/H06](08-validacion-integridad-real.md). Las cargas e idempotencia v1 son resultados informados; no se conservan todos los originales de las trazas.
+- No se presentan capturas locales ni simuladas como ejecuciones remotas. El respaldo lógico permanece fuera de Git.
+
+## Resto de la pauta (referencias a responsables del equipo)
+
+Estados documentados por el equipo al revisar `main` (`d3a90f1`); no constituyen una nueva ejecución ni una calificación.
+
+| Criterio | Referencia y estado informado |
 |---|---|
-| Capturas sanitizadas de RAG | [`04-prueba-real-rag-pass-sanitizada.png`](../ampliacion-rag/04-prueba-real-rag-pass-sanitizada.png), [`05-consulta-politica-real-pass.png`](../ampliacion-rag/05-consulta-politica-real-pass.png) |
-| Capturas sanitizadas de GraphRAG | [`03-visualizacion-grafo-neo4j.png`](03-visualizacion-grafo-neo4j.png), [`05-recorrido-cargo-tope.png`](05-recorrido-cargo-tope.png), [`07-tabla-recorridos.png`](07-tabla-recorridos.png) |
-| Evidencia original tabular | [`06-recorridos-graphrag.csv`](06-recorridos-graphrag.csv) |
-| Informe real de integridad | [`08-validacion-integridad-real.md`](08-validacion-integridad-real.md) |
-| Documentación nueva o actualizada | [`ampliacion-rag/README.md`](../ampliacion-rag/README.md), [`ampliacion-graphrag/README.md`](README.md), `matriz-cumplimiento.md` |
-| Control de publicación | [`ampliacion-rag/.gitignore`](../ampliacion-rag/.gitignore), con la exclusión exacta de la PNG original |
+| Router + worker + ReAct | [Dos recorridos y paradas](../react/README.md), listo según mapa. |
+| A2A obligatorio | [Uso del resultado](../a2a/05-uso-del-resultado-en-el-veredicto.md), listo según mapa. |
+| Seguridad | [Evidencias](../seguridad/README.md): 401 y bloqueo determinista local con modelo guionado. |
+| Resiliencia | [Fallback real en Heroku](../fallo-controlado/01-fallback-en-heroku.md), complementado con fallos provocados locales. El fallo remoto fue espontáneo; refuerzo de prueba provocada y logs a cargo de Alex/Sebastián. |
+| Evaluación | [Golden set](../ampliacion-evaluacion/informe-20261126T193234.md), 57/57 informado. |
+| Memoria | [Heroku](../ampliacion-memoria/01-memoria-persistente.md), «Cumple», #137. |
+| MCP | [Traza real](../ampliacion-mcp/03-consultar-fondo-heroku-traza.md), #129. |
+| n8n A2A | [Heroku](../ampliacion-n8n/06-heroku.md), ejecución 3633, ruta `reposicion_fondo`, total validado. |
+| Despliegue | [Servicio y registro](../despliegue/01-servicio-desplegado.md), v33 informado por el equipo. |
 
-El capturador actualizado admite `recorrido_fondo` y coteja las dos
-respuestas con sus registros. Sus pruebas HTTP son simuladas.
-
-## Resto de la pauta (referencia al mapa del equipo)
-
-No se revalidaron evidencias de otros integrantes; los estados siguientes
-son los del mapa local, no un dictamen nuevo ni una certificación remota.
-
-| Criterio | Estado del mapa local y pendiente destacado |
-|---|---|
-| Router + worker + ReAct (base, 1,0) | Parcial: recapturar `consulta_politica` con Redis y los dos tipos de cierre ReAct con sus IDs y registros. |
-| A2A (base, 0,5) | Parcial: falta acreditar el efecto de la verificación sobre el veredicto, con Redis y registro por ID. |
-| Seguridad (base, 0,5) | Lista en local según el mapa: 401 sin clave y bloqueo sin ejecutar. La revisión de publicación de estas evidencias es un control distinto. |
-| Resiliencia (base, 0,5) | Parcial: falta la falla provocada con `fallback` en el registro. |
-| Golden set (+0,5) | Parcial: falta la corrida integral. |
-| Memoria persistente (+0,5) | Pendiente: demostrar continuidad del hilo tras reinicio. |
-| MCP (+0,5) | Lista según el mapa, todavía sin ID de la revisión. |
-| n8n A2A (respaldo, +1,0) | Pendiente: caso adicional que no duplique la delegación obligatoria. |
-| Entrega | Repositorio y README son referencias locales; no se verificaron el acceso al servicio ni la entrega completa del grupo. Las credenciales van fuera del repo; los extras cuentan solo con la base completa y sin doble acreditación. |
-
-**Decisión:** las cinco capturas, el CSV, el informe real y los archivos
-de documentación y control del inventario son publicables. La acreditación final sigue
-pendiente de la migración y de las evidencias remotas
-cotejadas por ID. El PR #111 queda intacto. El índice general de evidencias
-sigue a cargo de Alex.
+La evaluación de la base y los extras corresponde al profesor; no se afirma una nota. La actualización del README principal y mapa corresponde a Alex. Solicitar el cierre de las dos casillas propias de #100 una vez integrado este PR de evidencias.
