@@ -154,6 +154,15 @@ clave de acceso es incorrecta».
 
 **Qué demuestra:** cuando una pieza falla, el agente **lo dice y no inventa**.
 
+**Evidencia principal, un fallo real en Heroku:** [01-fallback-en-heroku.md](evidencias/fallo-controlado/01-fallback-en-heroku.md)
+(`b0c5ce93-…`, la corrida de c):
+- en algún paso el modelo principal no respondió y contestó el de respaldo;
+- la ejecución terminó en **`fallback`** en 43,4 s, bajo el tope de 90 s;
+- el resultado siguió siendo el correcto (OBSERVAR, porque la boleta no cuadra en monto).
+
+La evidencia explica los límites que impiden repetir sin fin (tiempo máximo por llamada, respaldo
+«pegajoso», tope de pasos y tope global) y lo que el registro no dice (qué paso falló).
+
 Desde afuera, hoy no hay un fallo que el revisor pueda provocar y que termine con un `detail`.
 Un gasto con un fondo que no existe (FR-999), por ejemplo, no es un fallo: la política lo resuelve
 como una regla (RG-10) y el veredicto es «observar» con ese motivo. Las fallas de un servicio
@@ -167,10 +176,8 @@ demostradas así:
   `estado_final = "fallback"`.
 - **n8n caído** (ampliación): [05-falla-n8n.md](evidencias/ampliacion-n8n/05-falla-n8n.md), con
   `detail` «No se pudo generar la solicitud de reposición: …» y sin total.
-- **Respaldo del modelo (Gemini):** **PENDIENTE (Sebastián)**, la evidencia en `evidencias/fallo-controlado/`.
-  Hay una candidata: la corrida `b0c5ce93-…` de c) terminó en `fallback` en Heroku con el resultado
-  correcto (OBSERVAR). Falta su `GET /registro/{id}` y el extracto de `heroku logs` que muestre qué
-  modelo respondió.
+- **Respaldo del modelo (Gemini):** la evidencia principal de arriba. El extracto de `heroku logs` que
+  mostraría qué modelo respondió es opcional: tiene su sección reservada (Sebastián).
 - Cada caso de falla tiene su `detail` en `GET /registro/{id}` (tabla en
   [contratos §2](docs/contratos.md)) y su prueba en `tests/` (por ejemplo,
   `tests/test_detail_sin_veredicto.py`).
@@ -195,9 +202,13 @@ curl -s -o /dev/null -w "%{http_code}\n" "$URL/registro/00000000-0000-0000-0000-
 
 El chat web está en `$URL/` y pide la misma clave.
 
-**Evidencia:** `evidencias/despliegue/` **PENDIENTE (Sebastián)**: la release v33, la URL, `/health`,
-un `/chat` con su `GET /registro/{id}` y el extracto de `heroku logs`. Mientras tanto, ya hay
-corridas por `/chat` en Heroku con sus ids:
+**Evidencia:** [01-servicio-desplegado.md](evidencias/despliegue/01-servicio-desplegado.md).
+- `/health` 200.
+- Una `consulta_politica` (`4bca456f-…`) y una `revisar_gasto` con GS-01 (`a7880a87-…`, APROBAR), cada una
+  con su 202 y su `GET /registro/{id}`. El registro distingue los dos flujos.
+- La versión desplegada (v33), separando lo que se comprobó de lo que se informó.
+
+Otras corridas por `/chat` en Heroku, con sus ids:
 - el diagnóstico del 2026-11-29, con las tres rutas: [diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md);
 - la reposición en v33: [06-heroku.md](evidencias/ampliacion-n8n/06-heroku.md);
 - la memoria en v33: [01-memoria-persistente.md](evidencias/ampliacion-memoria/01-memoria-persistente.md).

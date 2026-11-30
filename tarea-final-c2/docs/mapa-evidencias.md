@@ -23,8 +23,8 @@ Estados:
 | Delegación A2A | 0,5 | `a2a/05-uso-del-resultado-en-el-veredicto.md` (por `/chat`, con `id_ejecucion`: cómo cambia el veredicto) · `a2a/boleta-01…04-*.md` (encargo, respuesta y logs de los dos lados) · `a2a/seguridad-token-a2a.md` (canal con `TOKEN_A2A`) | ✅ | ✅ | ✅ | ✅ | **lista** (local) | Misma solicitud con la boleta 01 → **aprobar** y con la 05 (solo el monto distinto) → **observar** por el piso por verificación de `nodo_cerrar`, en `/chat` y en el registro. Si alcanza, repetirla contra Heroku | Alex |
 | Seguridad (a) sin clave → 401 | parte del 0,5 | `seguridad/01-chat-sin-clave-401-local.txt` · `seguridad/01b-chat-sin-clave-401-heroku.txt` (#112, con extracto de `heroku logs`) | ✅ | ✅ | ✅ | — (un 401 no crea ejecución) | **lista** (local y Heroku) | — | Matías |
 | Seguridad (b) acción no autorizada bloqueada sin ejecutarse | parte del 0,5 | `seguridad/02-bloqueo-accion-no-autorizada.md` (#109; modelo guionado, bloqueo real de `exigir_accion_permitida`, Postgres real) | ✅ | ✅ | ✅ | ✅ | **lista** (local) | Cumple los 5 controles: `bloqueado` en `/chat` y en `ejecuciones`, 0 llamadas a `registrar_veredicto`, registro igual antes y después | Matías |
-| Resiliencia | 0,5 | `a2a/fallo-forzado-boleta-02-*.md` (`FORZAR_FALLO_A2A=1`) · `a2a/fallo-verificador-apagado-boleta-02-*.md` (`sin_conexion`) · `ampliacion-n8n/05-falla-n8n.md` (n8n caído, con `detail` y `id_ejecucion`) · `evidencias/fallo-controlado/` **vacía** | ✅ | ⚠️ | ✅ | ⚠️ | **parcial** | Falta la caída del modelo principal (respaldo) con `GET /registro/{id}` y el extracto de `heroku logs`. Candidata: la corrida `b0c5ce93-…` de Heroku (2026-11-29, boleta 05) terminó en `fallback`; su log diría qué modelo respondió. Desde afuera no hay un fallo que el revisor pueda provocar: FR-999 da «observar» por RG-10, no un `detail` | Sebastián (Alex aporta las capturas A2A y n8n) |
-| Despliegue con registro | 0,5 | `evidencias/despliegue/` **vacía** · complemento: `docs/diagnostico-heroku-2026-11-29.md` (las tres rutas por `/chat` en Heroku, con ids) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | **parcial** | Las dos apps están desplegadas (release v33, con #119 y #133) y los comandos del README §2 se probaron contra Heroku el 2026-11-29. Falta la evidencia propia: URL, `/health`, `/chat` con `GET /registro/{id}` y el extracto de `heroku logs`. | Sebastián |
+| Resiliencia | 0,5 | **`fallo-controlado/01-fallback-en-heroku.md`** (Heroku, `b0c5ce93-…`: un fallo real del modelo principal, `estado_final = fallback` en 43,4 s, con el resultado correcto OBSERVAR y sin datos inventados; los límites que impiden repetir sin fin) · complementos locales: `a2a/fallo-forzado-boleta-02-*.md`, `a2a/fallo-verificador-apagado-boleta-02-*.md`, `ampliacion-n8n/05-falla-n8n.md` | ✅ | ✅ | ✅ | ✅ | **lista** | Opcional: el extracto de `heroku logs` de `b0c5ce93` (qué modelo respondió), en su sección reservada | Alex (captura) · Sebastián (logs) |
+| Despliegue con registro | 0,5 | **`despliegue/01-servicio-desplegado.md`** (Heroku: `/health` 200; `consulta_politica` `4bca456f-…` y `revisar_gasto` GS-01 `a7880a87-…`, cada una con su 202 y su `GET /registro/{id}`; la versión v33, comprobada e informada) · complemento: `docs/diagnostico-heroku-2026-11-29.md` | ✅ | ✅ | ✅ | ✅ | **lista** | — | Alex (captura) · Sebastián (despliegue) |
 
 ## Ampliaciones declaradas (+3,0 como tope)
 
@@ -45,20 +45,16 @@ externo que todavía no existe o de algo que no se empezó.
 
 | Grupo | Criterios | Puntos |
 |---|---|---|
-| **Demostrado** | Router + ReAct (1,0) + seguridad (a) y (b) (0,5) + A2A (0,5) + RAG (0,5) + MCP (0,5) + evaluación (0,5) + memoria (0,5) + n8n de respaldo (1,0, en Heroku) | **≈ 5,0** (2,0 de base + 3,0 de ampliación, en el tope) |
-| **Depende de algo pendiente** (trabajo conocido, en manos del grupo) | **Base:** resiliencia (0,5) · despliegue (0,5). **Ampliación:** GraphRAG con fondos (1,0, margen sobre el tope) | **≈ 1,0 de base** + 1,0 de margen |
+| **Demostrado** | **Base completa:** router + ReAct (1,0) + seguridad (a) y (b) (0,5) + A2A (0,5) + resiliencia (0,5) + despliegue (0,5). **Ampliación:** RAG (0,5) + MCP (0,5) + evaluación (0,5) + memoria (0,5) + n8n de respaldo (1,0) | **≈ 6,0** (3,0 de base + 3,0 de ampliación, en el tope) |
+| **Depende de algo pendiente** (trabajo conocido, en manos del grupo) | Ampliación: GraphRAG con fondos (1,0, margen sobre el tope) | 0 de base · 1,0 de margen |
 | **En riesgo** (no está empezado) | — | **0** |
 
 Lectura:
 - **Código congelado** desde el 2026-11-29: solo se agregan evidencias y documentación. Heroku (v33)
   tiene todo: n8n, GraphRAG con fondos y Neo4j migrado (`docs/decisiones-alex.md`, «Cierre»).
-- **Base:** router + ReAct, seguridad (a) y (b) y A2A están completas. Faltan **resiliencia** y
-  **despliegue**, las dos de Sebastián. Son lo más importante, porque **los extras solo cuentan con la
-  base completa**:
-  - resiliencia: `evidencias/fallo-controlado/`, con la corrida `b0c5ce93-…` (terminó en `fallback`)
-    y su extracto de `heroku logs`;
-  - despliegue: `evidencias/despliegue/`, con la release v33, `/health`, `/chat` + `GET /registro/{id}`
-    y `heroku logs`.
+- **Base completa** (2026-11-29): router + ReAct, seguridad (a) y (b), A2A, resiliencia y despliegue,
+  con evidencia en Heroku las dos últimas: `fallo-controlado/01-fallback-en-heroku.md` y
+  `despliegue/01-servicio-desplegado.md`.
 - **Ampliaciones:** RAG, MCP, evaluación, memoria y n8n están demostrados (≈ 3,0, el tope). GraphRAG
   con fondos (1,0) funciona en Heroku, y su evidencia final (Eduardo) da margen sobre el tope.
 
