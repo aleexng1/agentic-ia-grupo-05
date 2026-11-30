@@ -57,6 +57,10 @@ Lectura:
   `despliegue/01-servicio-desplegado.md`.
 - **Ampliaciones:** RAG, MCP, evaluación, memoria y GraphRAG suman 3,0, el tope. n8n (1,0) queda de
   respaldo por si alguna no se acredita.
+- **Ids locales:** estos `id_ejecucion` son de corridas contra un principal local y dan 404 en Heroku:
+  `a65dab23`, `a078d302`, `c085820d` (dos recorridos) · `5be5196c`, `f0b7ffea` (A2A) · `c2c6f256` (bloqueo) ·
+  `4845425f`, `0d1f448f` (falla provocada local) · `2398e7b6`, `e136c9c0`, `a199e0a1` (prueba local de
+  memoria) · `0047100e`, `6c4065d4` (n8n local). Los demás ids de las evidencias son de Heroku.
 - **Resiliencia:** el extracto de `heroku logs` de la falla provocada está en
   `fallo-controlado/03-extractos-heroku-logs.md`; de `b0c5ce93` ya no se puede obtener.
 

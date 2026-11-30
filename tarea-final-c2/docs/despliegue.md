@@ -136,7 +136,7 @@ ID=$(curl -s -X POST "$URL/chat" -H "X-API-Key: $CLAVE" -H "Content-Type: applic
      -d '{"texto":"¿Cuál es el plazo para rendir un gasto?"}' \
      | python3 -c "import json,sys; print(json.load(sys.stdin)['id_ejecucion'])")       # 202
 echo "id_ejecucion: $ID"
-sleep 10; curl -s "$URL/registro/$ID" -H "X-API-Key: $CLAVE" | python3 -m json.tool    # estado ok, ruta consulta_politica
+sleep 10; curl -s "$URL/registro/$ID" -H "X-API-Key: $CLAVE" | python3 -m json.tool --no-ensure-ascii    # estado ok, ruta consulta_politica
 
 
 # Verificador: health público y encargo sin token → 401.
