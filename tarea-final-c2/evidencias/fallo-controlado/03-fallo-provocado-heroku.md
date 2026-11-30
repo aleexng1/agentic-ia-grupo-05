@@ -4,7 +4,8 @@
 > `datos_base64` que no es base64 ni una imagen. No se cambió código, configuración ni Config Vars.
 > - **Quién la rechaza:** el **principal**, en su paso de delegación (`delegar_verificador`), **antes** de
 >   llamar al verificador. Responde `tipo_fallo = "encargo_invalido"`. **El verificador no la rechaza,
->   porque no la recibe** (así está en el código; falta confirmarlo con el log).
+>   porque no la recibe** (así está en el código, y el [extracto del log](03-extractos-heroku-logs.md) no
+>   muestra ningún encargo).
 > - No es la falla **simulada** en local ([02](02-fallo-provocado-local.md), `FORZAR_FALLO_A2A=1`).
 > - No es la falla **espontánea** del modelo en Heroku ([01](01-fallback-en-heroku.md), `b0c5ce93-…`).
 > - La de n8n caído pertenece a la ampliación n8n y **no se cuenta** en la base.
@@ -188,8 +189,8 @@ Verificación de la boleta (confianza 1.00): todos los campos coinciden con lo d
 - **El mensaje a la persona** dice «no se pudo verificar la boleta con el agente verificador: la imagen no es
   base64 válido»: el motivo es claro, aunque el rechazo ocurre en el principal.
 - **No repite:** la validación falla al instante, sin reintentos; la ejecución completa tardó 7.4 s, bajo el tope de 90 s.
-- **Lo que el registro no dice:** si además algún modelo pasó al respaldo. La falta de verificación ya basta
-  para el `fallback`; el log lo confirmaría.
+- **Lo que no se sabe:** si además algún modelo pasó al respaldo. La falta de verificación ya basta para
+  el `fallback`; el extracto del log no trae las líneas del router ni la traza.
 - **Efecto en el registro de producción** (datos ficticios). La reposición de FR-001 pasó de **$52.800** (G-001, G-0101; `0e4dcdb1-3dba-48ed-9f1a-c4340147ba31`) a **$97.800** (G-001, G-0101, G-V01;
   `ae353d8c-6a9c-4941-8a69-4594eca43e6f`): `G-V01` no estaba aprobado y la corrida de control lo dejó aprobado.
 
@@ -207,11 +208,7 @@ Cada corrida escribe en el registro de veredictos (`G-V01` queda en observar o e
 
 ## Extracto de heroku logs
 
-pendiente: extracto de heroku logs de las ejecuciones `e2c8d231-c3b4-468f-9b0b-d62d16c869cd` y `0d5d9d61-8902-4036-aa50-4f4c15be6d56` (lo pega quien tenga la Heroku CLI,
-sin claves ni IP). Qué debería verse:
-- en `e2c8d231-c3b4-468f-9b0b-d62d16c869cd`: la línea `a2a · verificador no disponible · encargo_invalido` y **ninguna** `a2a · encargo →`;
-- en `0d5d9d61-8902-4036-aa50-4f4c15be6d56`: `a2a · encargo →` y `a2a · respuesta ← verificador`.
-
-```text
-(pendiente)
-```
+En [03-extractos-heroku-logs.md](03-extractos-heroku-logs.md) (aportado por Sebastián):
+- `e2c8d231`: `a2a · verificador no disponible · encargo_invalido` y **ninguna** línea `a2a · encargo →`
+  entre «aceptado» y el cierre; termina en `fallback`.
+- `0d5d9d61`: `a2a · encargo →` y `a2a · respuesta ← verificador` (confianza 1.00); termina en `ok`.

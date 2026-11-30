@@ -206,7 +206,9 @@ Complementos:
   [contratos §2](docs/contratos.md)), con sus pruebas en `tests/test_detail_sin_veredicto.py`.
 - La prueba de n8n caído pertenece a la [ampliación n8n](evidencias/ampliacion-n8n/README.md) y **no se
   cuenta aquí**.
-- Pendiente: el extracto de `heroku logs` de (a) y (c), de alguien con la Heroku CLI.
+- [Extracto de `heroku logs` de (a)](evidencias/fallo-controlado/03-extractos-heroku-logs.md): en la boleta
+  inválida no hay ningún encargo al verificador; en el control sí, con su respuesta. De (c) no hay log
+  (Heroku ya había rotado esas líneas), así que no se sabe qué modelo respondió.
 
 ### f) Despliegue y registro
 
@@ -546,9 +548,9 @@ Según `docs/reparto.md` y los PR unidos a `main` (`gh pr list --state merged`).
 | Integrante | Área (reparto) | PR unidos |
 |---|---|---|
 | **Alex** (`aleexng1`) | Caso y contratos, router y grafo principal, verificador A2A, golden set y evaluador, evidencias, README, ampliación n8n | 35 hasta el #140: #92, #93 (estructura y pauta); #96, #97, #98 (router, verificador, golden set); #101, #102, #114 (evaluador y corrida 57/57); #104 (canal A2A con token); #106, #107, #120, #122, #123 (`/chat` asíncrono, tope, `detail`, tiempo del router, `sin_ruta`); #105, #116, #124, #125, #128, #130, #131 (documentación, diagnóstico, trazas); #109, #110, #113, #117, #127, #132 (evidencias y pruebas); #133 (ampliación n8n); #134, #135, #138, #139 (README final, ventana del #119 y cierre); #136, #137, #140 (evidencias de memoria y de la base, e integración de la rama de Sebastián) |
-| **Matías Muñoz** (`MatiasmunozB`) | `revisar_gasto` (ReAct y parada), juez, seguridad y MCP de fondos | 9: #95 (ReAct, MCP y seguridad); #103, #108 (piso por verificación, `hora_limite`, juez solo al aprobar); #121, #126 (tiempo máximo y respaldo «pegajoso»); #112, #115, #118, #129 (evidencias de seguridad, ReAct y MCP en Heroku) |
+| **Matías Muñoz** (`MatiasmunozB`) | `revisar_gasto` (ReAct y parada), juez, seguridad y MCP de fondos | 10: #95 (ReAct, MCP y seguridad); #103, #108 (piso por verificación, `hora_limite`, juez solo al aprobar); #121, #126 (tiempo máximo y respaldo «pegajoso»); #112, #115, #118, #129 (evidencias de seguridad, ReAct y MCP en Heroku); #145 (documentación de Seguridad b) |
 | **Eduardo Basaure** (`ebasaurep-eng`) | RAG, GraphRAG, `consulta_politica` y chat web | 4: #99 (RAG, GraphRAG, consulta y chat web); #111 (web asíncrona y validación RAG/GraphRAG); #119 (fondos en GraphRAG, capturador final y la ruta `reposicion_fondo` en la web); #141 (migración de Neo4j a v2 y evidencias finales de RAG y GraphRAG) |
-| **Sebastián Mardones** (`Sebamardones`) | Heroku, Postgres, resiliencia y memoria | 1: #94 (persistencia en Postgres, respaldo de modelo y memoria). Además: la evidencia de memoria persistente contra Heroku (integrada en el #137) y el despliegue de las dos apps en Heroku (hasta la release v33) |
+| **Sebastián Mardones** (`Sebamardones`) | Heroku, Postgres, resiliencia y memoria | 1: #94 (persistencia en Postgres, respaldo de modelo y memoria). Además: la evidencia de memoria persistente contra Heroku (integrada en el #137) los extractos de `heroku logs` de la falla provocada, y el despliegue de las dos apps en Heroku (hasta la release v33) |
 
 ---
 

@@ -66,7 +66,7 @@ baja la aprobación. Si una pieza falla, el turno no debe inventar datos ni qued
   ejecución terminó con veredicto, dentro del tope.
 - **Lo que el registro no dice:** qué paso falló, qué modelo respondió en cada paso y si el principal
   dio un timeout o un error. Los ~20 s de más calzan con un intento que agotó su tiempo máximo de
-  20 s, pero eso es una inferencia: solo lo confirmaría el log.
+  20 s, pero eso es una inferencia que ya no se puede confirmar (ver «Logs de Heroku», al final).
 
 **Observaciones:** es un fallo real, no simulado, y en producción. El turno avisó con
 `estado_final = fallback`, dio la decisión correcta y no repitió llamadas sin límite (ver abajo).
@@ -99,12 +99,11 @@ ese tope.
 
 La prueba de Tesorería (n8n) caído pertenece a la ampliación n8n y **no se cuenta** como resiliencia de la base.
 
-## Complemento de heroku logs (pendiente, Sebastián)
+## Logs de Heroku: no se pudieron extraer (nota del 2026-11-30)
 
-_Si se puede sacar, pegar aquí el extracto de `heroku logs` de esta ejecución, sin claves ni IP: las
-líneas entre «chat · b0c5ce93-… · aceptado» y «ejecución b0c5ce93-… · ruta=…». Mostraría qué
-modelo falló y cuál respondió._
+Heroku ya había rotado las líneas de esta ejecución cuando se intentó sacarlas (Sebastián, 2026-11-30):
+**no hay extracto y no se sabe qué modelo respondió** ni en qué paso falló el principal.
 
-```text
-(pendiente)
-```
+La evidencia de esta ejecución se apoya en su `GET /registro/{id}`: la fila de arriba (`fallback`, 43,4 s,
+`hubo_a2a = true`, las herramientas) y lo que mostró cuando la respuesta aún estaba en memoria
+(OBSERVAR y la lectura del verificador), anotado en la descripción del #134.
