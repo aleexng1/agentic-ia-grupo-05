@@ -19,7 +19,7 @@ del golden set de c1 (`capturar.py aprobar`) para que el registro tuviera gastos
 | [`02-ejecucion-n8n.md`](02-ejecucion-n8n.md) | La ejecución de n8n por su API: id `3630`, `success`, los 3 nodos que corrieron y la salida del nodo que arma la solicitud | **Ejecución en n8n** |
 | [`03-respuesta-chat-y-registro.md`](03-respuesta-chat-y-registro.md) | La respuesta en `/chat` con la solicitud `REP-FR001-20261129-3630` ($17.300 en CTA-6100 y CTA-6110), `total_calza = true`, y la fila de `ejecuciones` con `ruta = reposicion_fondo` y `hubo_a2a = true` | **Resultado utilizado** |
 | [`04-seguridad-webhook.md`](04-seguridad-webhook.md) | Sin token y con token incorrecto → 403, **0 ejecuciones** nuevas en n8n; la ficha pública | Seguridad del canal |
-| [`05-falla-n8n.md`](05-falla-n8n.md) | n8n caído: `detail` «No se pudo generar la solicitud de reposición: …», sin total, `hubo_a2a = false` | Resiliencia |
+| [`05-falla-n8n.md`](05-falla-n8n.md) | n8n caído: `detail` «No se pudo generar la solicitud de reposición: …», sin total, `hubo_a2a = false` | Resiliencia **del flujo n8n** (no cuenta como resiliencia de la base) |
 | [`06-heroku.md`](06-heroku.md) | **La misma reposición en Heroku (v33)**: `8042dfd9-…` por `/chat`, el encargo que llegó a n8n, la ejecución n8n `3633` (`success`) por su API y el resultado usado (`REP-FR001-…`, `total_calza = true`) | **Encargo, ejecución y resultado en producción** |
 
 Las mismas situaciones, más el timeout y un total que no calza, se prueban sin red en
