@@ -209,7 +209,7 @@ muestra las tres rutas por `/chat` en Heroku con sus ids:
 | MCP | 0,5 | Lista, con evidencia en Heroku |
 | n8n A2A (respaldo) | 1,0 | Lista en local contra el n8n del grupo; en Heroku **PENDIENTE (Sebastián)** |
 | Evaluación con golden set | 0,5 | Lista: 57/57 |
-| Memoria persistente | 0,5 | Código en `main`; evidencia **PENDIENTE (Sebastián)** |
+| Memoria persistente | 0,5 | **Lista para capturar** (probada en local); la captura en Heroku, **PENDIENTE (Sebastián)** |
 
 **RAG documental.** La política está indexada en Redis y `buscar_politica` responde citando la
 fuente: es la consulta del bloque a).
@@ -259,9 +259,18 @@ verificación de boletas:
 - Detalle en [ampliacion-evaluacion/README.md](evidencias/ampliacion-evaluacion/README.md).
 
 **Memoria persistente.** El estado de cada conversación (`thread_id`) se guarda en Postgres con
-el checkpointer de LangGraph, así que sobrevive a un reinicio. Se prueba mandando dos mensajes con
-el mismo `thread_id`, reiniciando el principal y mandando un tercero (`"thread_id": "…"` en el
-cuerpo de `/chat`). **PENDIENTE (Sebastián):** la evidencia en `evidencias/ampliacion-memoria/`.
+el checkpointer de LangGraph y sobrevive a un reinicio. Se demuestra con el saldo del fondo FR-020
+($20.000):
+1. hilo A, pasaje de $15.000 → aprobar;
+2. **reinicio del principal**;
+3. hilo A, pasaje de $8.000 → **observar por RG-08**, porque supera los $5.000 guardados;
+4. hilo B nuevo, el mismo pasaje → **aprobar**, porque parte de $20.000.
+
+- El hilo B es el control: la misma entrada decide distinto solo por el estado guardado.
+- Script, cómo correrlo y por qué: [evidencias/ampliacion-memoria/](evidencias/ampliacion-memoria/README.md).
+  En local cumple ([00-prueba-local.md](evidencias/ampliacion-memoria/00-prueba-local.md)).
+- **PENDIENTE (Sebastián):** correrlo contra Heroku (`heroku ps:restart` entre el turno 1 y el 2), lo que
+  genera `01-memoria-persistente.md`.
 
 ---
 
