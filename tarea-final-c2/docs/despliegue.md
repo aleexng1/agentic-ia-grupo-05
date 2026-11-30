@@ -158,7 +158,7 @@ unset CLAVE
 > **Estado comprobado desde afuera el 2026-11-29 (release v33):** los pasos 1 y 2 están hechos.
 > `tope_para` responde con el catálogo v2 (`ac1893cf-…`), así que Neo4j ya está migrado, y la consulta
 > de fondos está prendida: usa `recorrido_fondo` (`e92d67d8-…`). La reposición con n8n también
-> responde (`8042dfd9-…`). **Queda el paso 3 (Eduardo).** El aviso de abajo vale solo para quien use
+> responde (`8042dfd9-…`). **El paso 3 (evidencias) se completó el 2026-11-30 (#141).** El aviso de abajo vale solo para quien use
 > un Neo4j que todavía esté en v1.
 
 > ⚠️ **Hasta que termine el paso 1, nadie corre el GraphRAG de `main` contra Neo4j.**

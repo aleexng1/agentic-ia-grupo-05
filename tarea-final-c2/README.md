@@ -169,13 +169,15 @@ como una regla (RG-10) y el veredicto es «observar» con ese motivo. Las fallas
 (verificador caído, modelo que no responde) se provocan cambiando la configuración, y están
 demostradas así:
 
-- **A2A forzado** (`FORZAR_FALLO_A2A=1`) y **verificador apagado**:
+- **Verificador de la base, falla provocada** (`FORZAR_FALLO_A2A=1` y verificador apagado, en local):
   [fallo-forzado-boleta-02-monto-distinto.md](evidencias/a2a/fallo-forzado-boleta-02-monto-distinto.md) y
   [fallo-verificador-apagado-boleta-02-monto-distinto.md](evidencias/a2a/fallo-verificador-apagado-boleta-02-monto-distinto.md).
-  El principal no recibe ningún dato leído, la aprobación baja a «observar» y el turno queda en
-  `estado_final = "fallback"`.
-- **n8n caído** (ampliación): [05-falla-n8n.md](evidencias/ampliacion-n8n/05-falla-n8n.md), con
-  `detail` «No se pudo generar la solicitud de reposición: …» y sin total.
+  El principal no recibe ningún dato leído y no inventa ninguno. Capturan la delegación y el log, no un
+  `/chat` con `id_ejecucion`; que el turno termina en `fallback` con «observar» lo comprueban las pruebas
+  (`tests/test_grafo.py`).
+- **Falla provocada por `/chat`, con `id_ejecucion`** (n8n caído, en local; es de la ampliación n8n):
+  [05-falla-n8n.md](evidencias/ampliacion-n8n/05-falla-n8n.md) (`6c4065d4-…`): `estado = error`, `detail`
+  «No se pudo generar la solicitud de reposición: …», sin total y con su fila en `ejecuciones`.
 - **Respaldo del modelo (Gemini):** la evidencia principal de arriba. El extracto de `heroku logs` que
   mostraría qué modelo respondió es opcional: tiene su sección reservada (Sebastián).
 - Cada caso de falla tiene su `detail` en `GET /registro/{id}` (tabla en
@@ -217,8 +219,8 @@ Otras corridas por `/chat` en Heroku, con sus ids:
 
 | Ampliación | Puntos | Estado |
 |---|---|---|
-| RAG documental | 0,5 | Lista: captura por `/chat` en Heroku con `id_ejecucion` y fuente |
-| GraphRAG | 1,0 | Funciona en Heroku (v33, Neo4j migrado, consulta de fondos prendida); evidencia final **PENDIENTE (Eduardo)** |
+| RAG documental | 0,5 | Lista: captura por `/chat` en Heroku con `id_ejecucion` y fuente (11/11 controles) |
+| GraphRAG | 1,0 | Lista: migración a v2 y dos casos por `/chat` en Heroku con `id_ejecucion` (11/11 controles cada uno) |
 | MCP | 0,5 | Lista, con evidencia en Heroku |
 | n8n A2A (respaldo) | 1,0 | Lista: evidencia completa en local y funciona en Heroku (v33) |
 | Evaluación con golden set | 0,5 | Lista: 57/57 |
@@ -226,24 +228,34 @@ Otras corridas por `/chat` en Heroku, con sus ids:
 
 **RAG documental.** La política está indexada en Redis y `buscar_politica` responde citando la
 fuente: es la consulta del bloque a).
-- **Evidencia en Heroku:** [captura-20261128T215855Z.json](evidencias/ampliacion-rag/captura-20261128T215855Z.json)
-  (`b1ddbaee-…`, PASS): tope de hotel en P02 con `[Fuente: datos/politica_ficticia.md#P02]`,
-  `buscar_politica` y la fila guardada.
+- **Evidencia en Heroku (2026-11-30):**
+  [captura rag-documental](evidencias/ampliacion-rag/captura-20261130T150932639027Z-rag-documental.json)
+  (`d1147fc6-…`, PASS 11/11): tope de hotel en P03, $325.000 con
+  `[Fuente: datos/politica_ficticia.md#P03]`, `buscar_politica` y la fila guardada.
+- Anterior (2026-11-28, antes del catálogo v2):
+  [captura P02](evidencias/ampliacion-rag/captura-20261128T215855Z.json) (`b1ddbaee-…`).
 - Script de la evidencia: [capturar_consultas.py](evidencias/ampliacion-rag/capturar_consultas.py)
   ([README](evidencias/ampliacion-rag/README.md)).
 
 **GraphRAG** (Neo4j: fondo → cargo → nivel → categoría → tope). Funciona en Heroku desde la v33:
 ```bash
-chat '{"texto":"¿Cuál es el tope de hotel para un Jefe de tienda en un viaje externo?"}'; registro
+chat '{"texto":"¿Cuál es el tope de hotel para un jefe de tienda en un viaje externo (P03)?"}'; registro
 chat '{"texto":"¿Le alcanza el fondo FR-020 a su responsable para una noche de hotel en un viaje externo (P03)?"}'; registro
 ```
-- La primera usa `tope_para`, con el recorrido Jefe de tienda → Jefatura → P03:hotel y $325.000
-  (`ac1893cf-…`).
-- La segunda usa `recorrido_fondo`, con FR-020 → Jefatura → P03:hotel y el contraste con el
-  documento (`e92d67d8-…`).
-- **PENDIENTE (Eduardo):** las evidencias finales por `/chat`, con `capturar_consultas.py`
-  ([despliegue.md §4](docs/despliegue.md)). Estado en
-  [ampliacion-graphrag/README.md](evidencias/ampliacion-graphrag/README.md).
+- La primera usa `tope_para` y `buscar_politica`: Jefe de tienda → Jefatura → P03:hotel, $325.000.
+  Evidencia:
+  [captura convencional](evidencias/ampliacion-graphrag/captura-20261130T150932639027Z-graphrag-convencional.json)
+  (`ea94c3f5-…`, PASS 11/11).
+- La segunda usa `recorrido_fondo` y `buscar_politica`: FR-020 → Jefe de tienda → Jefatura → P03:hotel
+  → Tope, comparado con los $20.000 de saldo inicial; no autoriza un gasto. Es la pregunta que el RAG
+  solo no responde. Evidencia:
+  [captura de fondos](evidencias/ampliacion-graphrag/captura-20261130T150932639027Z-graphrag-fondos.json)
+  (`87af96b8-…`, PASS 11/11).
+- Migración de Neo4j v1 → v2 (24/27 → 25 nodos y 33 relaciones) y cuatro consultas directas:
+  [09-migracion-v2-real.md](evidencias/ampliacion-graphrag/09-migracion-v2-real.md).
+- Qué está y qué no está acreditado:
+  [matriz de cumplimiento](evidencias/ampliacion-graphrag/matriz-cumplimiento.md). La reversión y la
+  idempotencia de escritura en v2 solo se probaron con un Neo4j simulado.
 
 **MCP.** `consultar_fondo` corre por un servidor MCP (stdio) dentro del principal.
 - La revisión de GS-01 del bloque a) lo usa: aparece en `herramientas_usadas`.
@@ -386,7 +398,7 @@ muestra el paso a paso del ReAct. Sin `DATABASE_URL`, la memoria queda en el pro
 
 **Pruebas:**
 ```bash
-python -m pytest -m "not necesita_llm"            # sin Gemini ni red (≈ 580)
+python -m pytest -m "not necesita_llm"            # sin Gemini ni red (≈ 680)
 python -m pytest -m necesita_llm                  # las que llaman a Gemini (se saltan sin GOOGLE_API_KEY)
 TEST_DATABASE_URL=postgresql://postgres:solo_local@127.0.0.1:5434/tarea_final_c2 python -m pytest -m "not necesita_llm"
 ```
@@ -498,8 +510,8 @@ Más decisiones, con su porqué: [docs/decisiones-alex.md](docs/decisiones-alex.
   conversación: el saldo y los gastos aprobados de ese hilo. El gasto en revisión no se conserva:
   si el turno siguiente no lo vuelve a enviar, no se revisa de nuevo. Una conversación nueva parte del
   saldo inicial del fondo (contratos §9).
-- **Lo que todavía no está en Heroku o no tiene evidencia** va marcado como **PENDIENTE (dueño)**
-  en la sección 2 y en [docs/mapa-evidencias.md](docs/mapa-evidencias.md).
+- **El estado de cada evidencia**, con lo que todavía podría reforzarse y su dueño, está en
+  [docs/mapa-evidencias.md](docs/mapa-evidencias.md).
 
 ---
 
@@ -509,9 +521,9 @@ Según `docs/reparto.md` y los PR unidos a `main` (`gh pr list --state merged`).
 
 | Integrante | Área (reparto) | PR unidos |
 |---|---|---|
-| **Alex** (`aleexng1`) | Caso y contratos, router y grafo principal, verificador A2A, golden set y evaluador, evidencias, README, ampliación n8n | 28: #92, #93 (estructura y pauta); #96, #97, #98 (router, verificador, golden set); #101, #102, #114 (evaluador y corrida 57/57); #104 (canal A2A con token); #106, #107, #120, #122, #123 (`/chat` asíncrono, tope, `detail`, tiempo del router, `sin_ruta`); #105, #116, #124, #125, #128, #130, #131 (documentación, diagnóstico, trazas); #109, #110, #113, #117, #127, #132 (evidencias y pruebas); #133 (ampliación n8n) |
+| **Alex** (`aleexng1`) | Caso y contratos, router y grafo principal, verificador A2A, golden set y evaluador, evidencias, README, ampliación n8n | 35 hasta el #140: #92, #93 (estructura y pauta); #96, #97, #98 (router, verificador, golden set); #101, #102, #114 (evaluador y corrida 57/57); #104 (canal A2A con token); #106, #107, #120, #122, #123 (`/chat` asíncrono, tope, `detail`, tiempo del router, `sin_ruta`); #105, #116, #124, #125, #128, #130, #131 (documentación, diagnóstico, trazas); #109, #110, #113, #117, #127, #132 (evidencias y pruebas); #133 (ampliación n8n); #134, #135, #138, #139 (README final, ventana del #119 y cierre); #136, #137, #140 (evidencias de memoria y de la base, e integración de la rama de Sebastián) |
 | **Matías Muñoz** (`MatiasmunozB`) | `revisar_gasto` (ReAct y parada), juez, seguridad y MCP de fondos | 9: #95 (ReAct, MCP y seguridad); #103, #108 (piso por verificación, `hora_limite`, juez solo al aprobar); #121, #126 (tiempo máximo y respaldo «pegajoso»); #112, #115, #118, #129 (evidencias de seguridad, ReAct y MCP en Heroku) |
-| **Eduardo Basaure** (`ebasaurep-eng`) | RAG, GraphRAG, `consulta_politica` y chat web | 3: #99 (RAG, GraphRAG, consulta y chat web); #111 (web asíncrona y validación RAG/GraphRAG); #119 (fondos en GraphRAG, capturador final y la ruta `reposicion_fondo` en la web) |
+| **Eduardo Basaure** (`ebasaurep-eng`) | RAG, GraphRAG, `consulta_politica` y chat web | 4: #99 (RAG, GraphRAG, consulta y chat web); #111 (web asíncrona y validación RAG/GraphRAG); #119 (fondos en GraphRAG, capturador final y la ruta `reposicion_fondo` en la web); #141 (migración de Neo4j a v2 y evidencias finales de RAG y GraphRAG) |
 | **Sebastián Mardones** (`Sebamardones`) | Heroku, Postgres, resiliencia y memoria | 1: #94 (persistencia en Postgres, respaldo de modelo y memoria). Además: la evidencia de memoria persistente contra Heroku (integrada en el #137) y el despliegue de las dos apps en Heroku (hasta la release v33) |
 
 ---
