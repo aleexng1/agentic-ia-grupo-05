@@ -88,11 +88,12 @@ reintentos y peor caso»):
 Con el principal caído durante toda una revisión con boleta, el peor caso calculado es ≈ 75–83 s, bajo
 ese tope.
 
-## Otras evidencias de fallo (locales)
+## Otras evidencias de fallo
 
 | Falla | Evidencia | Qué hace el flujo |
 |---|---|---|
-| **Provocada, por `/chat`:** el verificador no responde (`FORZAR_FALLO_A2A=1`) | [02-fallo-provocado-local.md](02-fallo-provocado-local.md) | `fallback` y «observar», sin lectura inventada; con control sin falla |
+| **Provocada en Heroku:** boleta con base64 inválido | [03-fallo-provocado-heroku.md](03-fallo-provocado-heroku.md) | `fallback` y «observar»; la rechaza el principal antes de llamar al verificador |
+| **Provocada en local, por `/chat`:** el verificador no responde (`FORZAR_FALLO_A2A=1`) | [02-fallo-provocado-local.md](02-fallo-provocado-local.md) | `fallback` y «observar», sin lectura inventada; con control sin falla |
 | A2A forzado (captura de la delegación) | [fallo-forzado-boleta-02-monto-distinto.md](../a2a/fallo-forzado-boleta-02-monto-distinto.md) | Error estructurado, sin ningún campo leído |
 | Verificador apagado (captura de la delegación) | [fallo-verificador-apagado-boleta-02-monto-distinto.md](../a2a/fallo-verificador-apagado-boleta-02-monto-distinto.md) | `sin_conexion`, igual que arriba |
 

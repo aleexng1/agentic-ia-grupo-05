@@ -49,7 +49,8 @@ PY
 
 > **Qué hay en Heroku:** la release v33 (2026-11-29). Comprobado desde afuera, trae el #119
 > (GraphRAG con fondos, con Neo4j ya migrado) y el #133 (`reposicion_fondo` con n8n). Los comandos
-> de esta sección se probaron contra Heroku el 2026-11-29; los ids de esas corridas van en cada bloque.
+> de esta sección se probaron contra Heroku el 2026-11-29 (la falla de e), el 2026-11-30); los ids de esas
+> corridas van en cada bloque.
 
 ### a) Dos recorridos del router (consulta y revisión)
 
@@ -152,28 +153,34 @@ clave de acceso es incorrecta».
 
 ### e) Fallo controlado y resiliencia
 
-**Qué demuestra:** cuando una pieza falla, el agente **lo dice, no inventa y no repite sin fin**. Hay
-dos evidencias:
+**Qué demuestra:** cuando una pieza falla, el agente **lo dice, no inventa y no repite sin fin**.
 
-**(a) Falla provocada, en local:** [02-fallo-provocado-local.md](evidencias/fallo-controlado/02-fallo-provocado-local.md).
-El verificador de boletas (A2A de la base) «no responde», con `FORZAR_FALLO_A2A=1`, por `/chat`:
-- con la falla (`4845425f-…`): **`fallback`** y **OBSERVAR**, sin ninguna lectura inventada de la boleta,
-  con un solo intento de delegación;
-- el mismo caso sin la falla (`0d1f448f-…`): `ok` y APROBAR.
+El revisor puede provocar esta falla desde afuera: una boleta cuyo `datos_base64` no es base64.
+```bash
+chat '{"texto":"Revisa este gasto y su boleta adjunta.","gasto":'"$GASTO_V01"',"imagen":{"mime_type":"image/png","datos_base64":"ESTO NO ES UNA IMAGEN: texto de prueba, no es base64 !!!"}}'
+registro
+```
+**Qué esperar:** `estado_final = fallback`, decisión **OBSERVAR** y
+`verificacion = {"disponible": false, "tipo_fallo": "encargo_invalido"}`, en pocos segundos. La imagen la
+rechaza el **principal**, en su paso de delegación, antes de llamar al verificador.
 
-**(b) Falla real y espontánea, en Heroku:** [01-fallback-en-heroku.md](evidencias/fallo-controlado/01-fallback-en-heroku.md)
-(`b0c5ce93-…`, la corrida de c):
-- en algún paso el modelo principal no respondió y contestó el de respaldo;
-- la ejecución terminó en **`fallback`** en 43,4 s, bajo el tope de 90 s;
-- el resultado siguió siendo el correcto (OBSERVAR, porque la boleta no cuadra en monto).
+Tres evidencias:
 
-Esa evidencia explica los límites que impiden repetir sin fin (tiempo máximo por llamada, respaldo
-«pegajoso», tope de pasos y tope global) y lo que el registro no dice (qué paso falló). El extracto de
-`heroku logs` que mostraría qué modelo respondió es opcional y tiene su sección reservada (Sebastián).
+**(a) Falla provocada en Heroku:** [03-fallo-provocado-heroku.md](evidencias/fallo-controlado/03-fallo-provocado-heroku.md)
+(2026-11-30): la boleta inválida (`e2c8d231-…`) → `fallback` y OBSERVAR, sin lectura inventada; el mismo
+gasto con la boleta válida (`0d5d9d61-…`) → `ok` y APROBAR.
 
-Desde afuera, el revisor no puede provocar una falla de un servicio: se provoca cambiando la
-configuración, y (a) trae los pasos para repetirla en local. Un gasto con un fondo que no existe
-(FR-999) no es una falla: la política lo resuelve como una regla (RG-10) y el veredicto es «observar».
+**(b) Verificador sin respuesta, provocado en local:** [02-fallo-provocado-local.md](evidencias/fallo-controlado/02-fallo-provocado-local.md).
+Con `FORZAR_FALLO_A2A=1` se simula que el verificador no responde: `4845425f-…` → `fallback` y OBSERVAR,
+con un solo intento; sin la falla (`0d1f448f-…`) → `ok` y APROBAR.
+
+**(c) Falla real y espontánea en Heroku:** [01-fallback-en-heroku.md](evidencias/fallo-controlado/01-fallback-en-heroku.md)
+(`b0c5ce93-…`, la corrida de c): en algún paso el modelo principal no respondió y contestó el de respaldo; terminó en
+`fallback` en 43,4 s y el resultado siguió siendo el correcto. Esa evidencia explica los límites que
+impiden repetir sin fin (tiempo máximo por llamada, respaldo «pegajoso», tope de pasos y tope global).
+
+Un gasto con un fondo que no existe (FR-999) no es una falla: la política lo resuelve como una regla
+(RG-10) y el veredicto es «observar».
 
 Complementos:
 - Capturas de la delegación A2A con la falla forzada y con el verificador apagado:
@@ -183,6 +190,7 @@ Complementos:
   [contratos §2](docs/contratos.md)), con sus pruebas en `tests/test_detail_sin_veredicto.py`.
 - La prueba de n8n caído pertenece a la [ampliación n8n](evidencias/ampliacion-n8n/README.md) y **no se
   cuenta aquí**.
+- Pendiente: el extracto de `heroku logs` de (a) y (c), de alguien con la Heroku CLI.
 
 ### f) Despliegue y registro
 
