@@ -9,6 +9,8 @@ En Heroku: APP_MODULE=api.app:app (ver Procfile y docs/reparto.md).
                                   202 {id_ejecucion, estado: "en_proceso", consultar, thread_id} y el
                                   grafo corre en segundo plano (src/principal/en_segundo_plano.py).
                                   Con ?esperar=true responde como antes, síncrono (200 / 422 / 502).
+- POST /v1/chat/completions       puerta compatible con OpenAI para el Agente Auditor (api/compat_auditor.py);
+                                  exige la misma clave, en X-API-Key o como Bearer
 - GET  /registro/{id_ejecucion}   estado de la ejecución (en_proceso / ok / bloqueado / fallback /
                                   error) y, al terminar, la respuesta completa; exige X-API-Key
 
@@ -23,6 +25,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from api.compat_auditor import router as compat_auditor
 from src.comun.config import CARPETA_PROYECTO
 from src.comun.errores import traducir_error
 from src.comun.registro import configurar_registro, leer_ejecucion, obtener_registro
@@ -129,6 +132,8 @@ async def registro(id_ejecucion: str) -> dict:
         return {**fila, "estado": fila["estado_final"], "resultado": None}
     return {**(fila or {}), **actual}
 
+
+app.include_router(compat_auditor)
 
 # Todo POST exige la clave API_KEY_SERVICIO en la cabecera X-API-Key (src/comun/seguridad.py).
 proteger_app(app)

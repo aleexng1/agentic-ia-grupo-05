@@ -26,6 +26,9 @@ from src.comun.registro import obtener_registro
 
 CABECERA = "X-API-Key"
 METODOS_PROTEGIDOS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+# Los clientes compatibles con OpenAI (el portal del Agente Auditor) mandan la clave como
+# «Authorization: Bearer <clave>». Solo se acepta así en esta ruta; es la misma API_KEY_SERVICIO.
+RUTAS_CON_BEARER = frozenset({"/v1/chat/completions"})
 
 MENSAJE_FALTA = "Falta la clave de acceso. Envíala en la cabecera X-API-Key."
 MENSAJE_INCORRECTA = "La clave de acceso es incorrecta."
@@ -62,6 +65,13 @@ def revisar_clave(recibida: bytes | str | None) -> tuple[int, str] | None:
     return None
 
 
+def _clave_bearer(cabeceras: list[tuple[bytes, bytes]]) -> bytes | None:
+    """La clave de «Authorization: Bearer <clave>», o None si no viene con ese formato."""
+    valor = next((v for nombre, v in cabeceras if nombre == b"authorization"), b"")
+    partes = valor.strip().split(None, 1)
+    return partes[1].strip() if len(partes) == 2 and partes[0].lower() == b"bearer" else None
+
+
 class ControlDeAcceso:
     """Middleware ASGI que rechaza las peticiones protegidas sin la clave correcta."""
 
@@ -75,6 +85,8 @@ class ControlDeAcceso:
                 (valor for nombre, valor in scope["headers"] if nombre == self._cabecera),
                 None,
             )
+            if recibida is None and scope["path"] in RUTAS_CON_BEARER:
+                recibida = _clave_bearer(scope["headers"])
             rechazo = revisar_clave(recibida)
             if rechazo is not None:
                 codigo, mensaje = rechazo

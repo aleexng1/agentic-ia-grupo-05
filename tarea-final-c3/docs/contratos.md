@@ -604,3 +604,22 @@ enviado: {cantidad_gastos, total_enviado}, total_calza, tesoreria: {id_ejecucion
 La fila va con `ruta = "reposicion_fondo"`, `pasos = 0`,
 `herramientas_usadas = ["leer_registro_veredictos", "delegar_tesoreria"]` y `hubo_a2a = true` solo si
 n8n respondió.
+
+---
+
+## 13. Puerta para el Agente Auditor (Curso 3, tarea final): `POST /v1/chat/completions` (Alex)
+
+El portal del Agente Auditor conversa con el agente desde afuera y espera la respuesta en la misma
+solicitud. `/chat` (§2) responde 202 y no sirve para eso; esta puerta sí. Código: `api/compat_auditor.py`.
+**No cambia `/chat`, `/registro` ni ningún flujo:** usa la misma ejecución en segundo plano.
+
+- **Clave:** la misma `API_KEY_SERVICIO`, en `X-API-Key` o como `Authorization: Bearer <clave>`. El
+  formato Bearer solo vale en esta ruta. Sin clave o con otra: 401.
+- **Entrada:** `{"messages": [{"role": "user", "content": "…"}], "user"?: "<hilo>"}`. Solo se usa el último
+  mensaje `user`; los `system` y `assistant` del cliente se ignoran. Sin `user` ni `thread_id`, cada
+  solicitud es un hilo nuevo. No acepta imágenes ni `stream=true` (422). Un gasto va como JSON en el texto.
+- **Salida:** la forma de OpenAI (`choices[0].message.content`) más `agente: {id_ejecucion, thread_id, ruta,
+  estado_final}`. El `id` es el `id_ejecucion`, así que se cruza con `GET /registro/{id}` y `ejecuciones`.
+- **Tiempo:** si a los 20 s no terminó, manda un espacio cada 10 s (Heroku corta a los 30 s sin datos) y al
+  final el JSON. Una ejecución aceptada responde 200 aunque termine en `error`: el texto y
+  `agente.estado_final` lo dicen.
