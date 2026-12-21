@@ -1,0 +1,81 @@
+{
+  "health": {
+    "http": 200,
+    "ok": true
+  },
+  "entrada": {
+    "thread_id": "evidencia-d1a51775-4eea-4ec3-a2ef-7efe2ab8179d",
+    "texto": "¿Cuál es el tope de hotel para un viaje interno entre sedes (P02)?"
+  },
+  "fuente_esperada": "datos/politica_ficticia.md#P02",
+  "herramientas_esperadas": [
+    "buscar_politica"
+  ],
+  "consultas_seguimiento": 2,
+  "resultado": "PASS",
+  "http_post": 202,
+  "aceptacion": {
+    "id_ejecucion": "b1ddbaee-5609-43b3-91ae-358935181219",
+    "thread_id": "evidencia-d1a51775-4eea-4ec3-a2ef-7efe2ab8179d",
+    "estado": "en_proceso"
+  },
+  "id_ejecucion": "b1ddbaee-5609-43b3-91ae-358935181219",
+  "http_get_registro": 200,
+  "seguimiento": {
+    "id_ejecucion": "b1ddbaee-5609-43b3-91ae-358935181219",
+    "thread_id": "evidencia-d1a51775-4eea-4ec3-a2ef-7efe2ab8179d",
+    "estado": "ok",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "duracion_ms": 1381,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "buscar_politica"
+    ],
+    "fecha": "2026-11-28T21:59:01.772375+00:00",
+    "inicio": "2026-11-28T21:59:01+00:00",
+    "fin": "2026-11-28T21:59:03+00:00"
+  },
+  "respuesta": {
+    "id_ejecucion": "b1ddbaee-5609-43b3-91ae-358935181219",
+    "thread_id": "evidencia-d1a51775-4eea-4ec3-a2ef-7efe2ab8179d",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "buscar_politica"
+    ],
+    "respuesta": "El tope documental para Hotel en P02 (Viajes Internos) es $445.000 CLP por documento. [Fuente: datos/politica_ficticia.md#P02]"
+  },
+  "registro": {
+    "id_ejecucion": "b1ddbaee-5609-43b3-91ae-358935181219",
+    "thread_id": "evidencia-d1a51775-4eea-4ec3-a2ef-7efe2ab8179d",
+    "estado": "ok",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "duracion_ms": 1381,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "buscar_politica"
+    ],
+    "fecha": "2026-11-28T21:59:01.772375+00:00",
+    "inicio": "2026-11-28T21:59:01+00:00",
+    "fin": "2026-11-28T21:59:03+00:00"
+  },
+  "validaciones": {
+    "id_ejecucion": true,
+    "thread_id": true,
+    "ruta": true,
+    "estado_final": true,
+    "herramientas": true,
+    "fuente": true,
+    "respuesta": true,
+    "solo_consulta": true,
+    "fila_persistida": true
+  },
+  "duracion_cliente_s": 3.296,
+  "captura_utc": "2026-11-28T21:58:58.581684+00:00"
+}

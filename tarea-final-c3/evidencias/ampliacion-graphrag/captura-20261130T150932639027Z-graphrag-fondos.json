@@ -1,0 +1,89 @@
+{
+  "caso": "graphrag-fondos",
+  "health": {
+    "http": 200,
+    "ok": true
+  },
+  "entrada": {
+    "thread_id": "evidencia-3528d8da-5f9d-49e2-a6c8-a6d3a7d99b16",
+    "texto": "¿Le alcanza el fondo FR-020 a su responsable para una noche de hotel en un viaje externo (P03)?"
+  },
+  "fuente_esperada": "datos/politica_ficticia.md#P03",
+  "herramientas_esperadas": [
+    "recorrido_fondo",
+    "buscar_politica"
+  ],
+  "recorrido_esperado": "GraphRAG recuperó de Neo4j FR-020 (Jefatura de Tiendas; para el caso, Jefe de tienda) → Jefatura → P03:hotel → Tope (tope:POL-RG-01:1.6:P03:hotel)",
+  "consultas_seguimiento": 3,
+  "resultado": "PASS",
+  "http_post": 202,
+  "aceptacion": {
+    "id_ejecucion": "87af96b8-9972-41bb-abda-3a38aecde2f9",
+    "thread_id": "evidencia-3528d8da-5f9d-49e2-a6c8-a6d3a7d99b16",
+    "estado": "en_proceso"
+  },
+  "id_ejecucion": "87af96b8-9972-41bb-abda-3a38aecde2f9",
+  "http_get_registro": 200,
+  "seguimiento": {
+    "id_ejecucion": "87af96b8-9972-41bb-abda-3a38aecde2f9",
+    "thread_id": "evidencia-3528d8da-5f9d-49e2-a6c8-a6d3a7d99b16",
+    "estado": "ok",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "duracion_ms": 2685,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "recorrido_fondo",
+      "buscar_politica"
+    ],
+    "fecha": "2026-11-30T15:09:45.997318+00:00",
+    "inicio": "2026-11-30T15:09:45+00:00",
+    "fin": "2026-11-30T15:09:48+00:00"
+  },
+  "respuesta": {
+    "id_ejecucion": "87af96b8-9972-41bb-abda-3a38aecde2f9",
+    "thread_id": "evidencia-3528d8da-5f9d-49e2-a6c8-a6d3a7d99b16",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "recorrido_fondo",
+      "buscar_politica"
+    ],
+    "respuesta": "El tope documental para Hotel en P03 (Viajes Externos) es $325.000 CLP por documento. [Fuente: datos/politica_ficticia.md#P03] GraphRAG recuperó de Neo4j FR-020 (Jefatura de Tiendas; para el caso, Jefe de tienda) → Jefatura → P03:hotel → Tope (tope:POL-RG-01:1.6:P03:hotel). Supuesto académico confirmado para el caso: fondos_ficticios.json dice «Jefatura de Tiendas (ficticia)»; para el caso la ejerce un Jefe de tienda (nivel Jefatura), único cargo de Tiendas del catálogo. El vínculo fondo–cargo no sale del documento normativo. El tope documental supera el saldo inicial ficticio de $20.000 CLP [Fuente del saldo inicial: datos/fondos_ficticios.json]. El saldo inicial no es el saldo actual; el saldo operativo corresponde al MCP de fondos. El tope no equivale necesariamente al costo de una noche ni demuestra cuánto dinero tiene hoy el fondo. Esta comparación no autoriza un gasto."
+  },
+  "registro": {
+    "id_ejecucion": "87af96b8-9972-41bb-abda-3a38aecde2f9",
+    "thread_id": "evidencia-3528d8da-5f9d-49e2-a6c8-a6d3a7d99b16",
+    "estado": "ok",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "duracion_ms": 2685,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "recorrido_fondo",
+      "buscar_politica"
+    ],
+    "fecha": "2026-11-30T15:09:45.997318+00:00",
+    "inicio": "2026-11-30T15:09:45+00:00",
+    "fin": "2026-11-30T15:09:48+00:00"
+  },
+  "validaciones": {
+    "id_ejecucion": true,
+    "thread_id": true,
+    "ruta": true,
+    "estado_final": true,
+    "herramientas": true,
+    "fuente": true,
+    "respuesta": true,
+    "recorrido": true,
+    "contraste_documental": true,
+    "solo_consulta": true,
+    "fila_persistida": true
+  },
+  "duracion_cliente_s": 6.203,
+  "captura_utc": "2026-11-30T15:09:47.476426+00:00"
+}
