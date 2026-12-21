@@ -1,7 +1,7 @@
 """App FastAPI del verificador (agente especialista A2A), separada del principal.
 
 Se levanta con:  uvicorn src.verificador.app:app --port 8001
-En Heroku es una app aparte con APP_MODULE=src.verificador.app:app (ver docs/reparto.md).
+En Heroku es una app aparte con APP_MODULE=src.verificador.app:app (ver docs/despliegue.md).
 
 - GET  /health                       chequeo de salud (público)
 - GET  /.well-known/agent-card.json  ficha A2A (pública)

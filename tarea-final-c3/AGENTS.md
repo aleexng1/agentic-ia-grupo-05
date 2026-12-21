@@ -1,6 +1,6 @@
 # Reglas para programar con agentes (Claude Code, OpenCode u otro)
 
-**Antes de trabajar, lee `docs/pauta.md`, `docs/reparto.md` (tu sección) y `docs/contratos.md`.**
+**Antes de trabajar, lee `docs/pauta-c3.md`, `docs/reparto.md` (tu sección) y `docs/contratos.md`.**
 
 Estas reglas valen para cualquier persona del grupo y para el asistente que use.
 

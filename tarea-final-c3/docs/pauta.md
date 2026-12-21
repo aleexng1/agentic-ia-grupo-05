@@ -1,5 +1,7 @@
 # Pauta de la tarea final (resumen)
 
+> **Esta es la pauta del Curso 2.** La vigente es la del Curso 3: [pauta-c3.md](pauta-c3.md).
+
 Resumen para el grupo y para los agentes que programan (Claude Code, OpenCode). Dice **qué hay
 que lograr para la nota**. Quién hace cada parte: [reparto.md](reparto.md). Cómo se conectan las
 piezas: [contratos.md](contratos.md).
