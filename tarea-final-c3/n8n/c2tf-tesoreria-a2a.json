@@ -1,0 +1,161 @@
+{
+  "name": "c2tf-tesoreria-a2a",
+  "nodes": [
+    {
+      "id": "735bef29-7a3a-544f-b772-28654104853b",
+      "name": "Encargo A2A (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "c2tf-tesoreria",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "c2tf-tesoreria-token"
+        }
+      },
+      "webhookId": "b30bf2c5-39da-5182-a5e3-ef0969f521b3"
+    },
+    {
+      "id": "4d424c20-8ee9-559b-b22e-bbd99a511e1c",
+      "name": "Armar solicitud de reposición",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// c2tf-tesoreria-a2a · Agente de Tesorería (A2A) de Comercial Los Alerces SpA (empresa ficticia).\n// Recibe el encargo JSON-RPC «SendMessage» del principal y arma la solicitud de reposición de un\n// fondo por rendir: total a reponer, agrupado por cuenta contable, y el detalle por gasto.\n// Nunca inventa un total: si el encargo no es válido o no calza con el fondo, responde un error.\n// Encargo y respuesta en docs/contratos.md §12 del repo.\n\nconst entrada = $input.first().json;\nconst rpc = entrada && typeof entrada.body === 'object' && entrada.body !== null ? entrada.body : {};\nconst idRpc = typeof rpc.id === 'string' || typeof rpc.id === 'number' ? rpc.id : null;\nconst mensaje = rpc.params && typeof rpc.params.message === 'object' && rpc.params.message !== null ? rpc.params.message : {};\nconst idEjecucionN8n = String($execution.id);\nconst GENERADO_POR = 'n8n · c2tf-tesoreria-a2a';\nlet referencia = null; // id_ejecucion del principal, si viene en el encargo\n\nfunction salida(cuerpo) {\n  return [{ json: { body: cuerpo } }];\n}\n\nfunction errorRpc(codigo, texto) {\n  return salida({ jsonrpc: '2.0', id: idRpc, error: { code: codigo, message: texto } });\n}\n\nfunction respuestaA2A(datos) {\n  return salida({\n    jsonrpc: '2.0',\n    id: idRpc,\n    result: {\n      message: {\n        messageId: `tesoreria-${idEjecucionN8n}`,\n        contextId: typeof mensaje.contextId === 'string' ? mensaje.contextId : `tesoreria-${idEjecucionN8n}`,\n        role: 'ROLE_AGENT',\n        parts: [{ data: { ...datos, id_ejecucion_n8n: idEjecucionN8n, id_ejecucion_principal: referencia, generado_por: GENERADO_POR }, mediaType: 'application/json' }],\n      },\n    },\n  });\n}\n\nfunction errorNegocio(motivo) {\n  return respuestaA2A({ estado: 'error', motivo });\n}\n\nfunction clp(monto) {\n  return '$' + String(monto).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\n}\n\nconst esTexto = (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 200;\nconst esMonto = (v) => typeof v === 'number' && Number.isInteger(v) && v > 0 && v < 1e12;\n\n// 1. El canal: JSON-RPC 2.0, método SendMessage (A2A 1.0; se acepta también message/send).\nif (rpc.jsonrpc !== '2.0' || !['SendMessage', 'message/send'].includes(rpc.method)) {\n  return errorRpc(-32601, 'Método no admitido: se espera SendMessage (JSON-RPC 2.0).');\n}\nif (!Array.isArray(mensaje.parts)) {\n  return errorRpc(-32602, 'El mensaje no trae partes.');\n}\nconst parteDatos = mensaje.parts.find((p) => p && typeof p.data === 'object' && p.data !== null && !Array.isArray(p.data));\nif (!parteDatos) {\n  return errorRpc(-32602, 'El encargo no trae una parte de datos (application/json).');\n}\nconst encargo = parteDatos.data;\nif (typeof encargo.id_ejecucion === 'string' && encargo.id_ejecucion.length <= 100) referencia = encargo.id_ejecucion;\n\n// 2. El encargo.\nif (encargo.tarea !== 'solicitar_reposicion') {\n  return errorNegocio('La tarea del encargo debe ser «solicitar_reposicion».');\n}\nconst fondo = encargo.fondo;\nif (!fondo || typeof fondo !== 'object') {\n  return errorNegocio('El encargo no trae el fondo.');\n}\nif (!(typeof fondo.id_fondo === 'string' && /^FR-\\d{3}$/.test(fondo.id_fondo))) {\n  return errorNegocio('El id del fondo no es válido (se espera, por ejemplo, FR-001).');\n}\nif (!esTexto(fondo.responsable)) {\n  return errorNegocio(`El fondo ${fondo.id_fondo} no trae responsable.`);\n}\nif (!esMonto(fondo.saldo_inicial)) {\n  return errorNegocio(`El saldo inicial del fondo ${fondo.id_fondo} debe ser un entero positivo en CLP.`);\n}\nif (!Array.isArray(encargo.gastos)) {\n  return errorNegocio('La lista de gastos aprobados no es válida.');\n}\nif (encargo.gastos.length > 500) {\n  return errorNegocio('El encargo trae más de 500 gastos.');\n}\n\nconst vistos = new Set();\nconst detalle = [];\nfor (const [indice, gasto] of encargo.gastos.entries()) {\n  const n = indice + 1;\n  if (!gasto || typeof gasto !== 'object') return errorNegocio(`El gasto ${n} no es válido.`);\n  if (!esTexto(gasto.id)) return errorNegocio(`El gasto ${n} no trae id.`);\n  if (vistos.has(gasto.id)) return errorNegocio(`El gasto ${gasto.id} viene repetido.`);\n  vistos.add(gasto.id);\n  if (gasto.id_fondo !== fondo.id_fondo) {\n    return errorNegocio(`El gasto ${gasto.id} es del fondo ${gasto.id_fondo || '(sin fondo)'}, no de ${fondo.id_fondo}: el encargo no calza con el fondo.`);\n  }\n  if (!esMonto(gasto.monto)) return errorNegocio(`El monto del gasto ${gasto.id} debe ser un entero positivo en CLP.`);\n  if (!esTexto(gasto.categoria)) return errorNegocio(`El gasto ${gasto.id} no trae categoría.`);\n  if (!(typeof gasto.cuenta === 'string' && /^CTA-\\d{4}$/.test(gasto.cuenta))) {\n    return errorNegocio(`La cuenta del gasto ${gasto.id} no es válida (se espera, por ejemplo, CTA-6100).`);\n  }\n  if (!(typeof gasto.fecha === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(gasto.fecha))) {\n    return errorNegocio(`La fecha del gasto ${gasto.id} no es válida (se espera AAAA-MM-DD).`);\n  }\n  detalle.push({ id: gasto.id, fecha: gasto.fecha, categoria: gasto.categoria.trim(), cuenta: gasto.cuenta, monto: gasto.monto });\n}\n\n// 3. La solicitud.\nconst fecha = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());\nconst datosFondo = { id_fondo: fondo.id_fondo, responsable: fondo.responsable.trim(), saldo_inicial: fondo.saldo_inicial };\n\nif (detalle.length === 0) {\n  return respuestaA2A({\n    estado: 'sin_gastos',\n    mensaje: `No hay nada que reponer: el fondo ${fondo.id_fondo} no tiene gastos aprobados.`,\n    fondo: datosFondo,\n    total_reponer: 0,\n    fecha,\n  });\n}\n\nconst total = detalle.reduce((suma, gasto) => suma + gasto.monto, 0);\nif (total > fondo.saldo_inicial) {\n  return errorNegocio(\n    `Los gastos aprobados suman ${clp(total)}, más que el saldo inicial del fondo ${fondo.id_fondo} (${clp(fondo.saldo_inicial)}): los datos no calzan con el fondo.`,\n  );\n}\n\nconst cuentas = new Map();\nfor (const gasto of detalle) {\n  const grupo = cuentas.get(gasto.cuenta) || { cuenta: gasto.cuenta, total: 0, cantidad: 0, gastos: [] };\n  grupo.total += gasto.monto;\n  grupo.cantidad += 1;\n  grupo.gastos.push(gasto.id);\n  cuentas.set(gasto.cuenta, grupo);\n}\nconst porCuenta = [...cuentas.values()].sort((a, b) => a.cuenta.localeCompare(b.cuenta));\ndetalle.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id));\n\nreturn respuestaA2A({\n  estado: 'ok',\n  solicitud: {\n    numero: `REP-${fondo.id_fondo.replace('-', '')}-${fecha.replaceAll('-', '')}-${idEjecucionN8n}`,\n    fecha,\n    ...datosFondo,\n    saldo_disponible: fondo.saldo_inicial - total,\n    total_reponer: total,\n    cantidad_gastos: detalle.length,\n    por_cuenta: porCuenta,\n    detalle,\n    nota: 'Solicitud ficticia de reposición, para revisión de Tesorería. No es un pago.',\n  },\n});\n"
+      }
+    },
+    {
+      "id": "cd825443-4c6f-52b1-a6b9-037fecbe5f87",
+      "name": "Responder A2A",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "9abe45ba-161d-51e7-8337-2b4feb2b2378",
+      "name": "Ficha A2A (GET)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "c2tf-tesoreria/.well-known/agent-card.json",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "4a62bc13-f280-5ccc-b7a6-d71cf720f1e6"
+    },
+    {
+      "id": "a1c0c99f-b854-5b65-bcd3-543151e8b655",
+      "name": "Armar ficha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        240
+      ],
+      "parameters": {
+        "jsCode": "// c2tf-tesoreria-a2a · Ficha A2A (AgentCard) del agente de Tesorería, en el formato de a2a-sdk 1.x.\n// La URL sale de la petición (webhookUrl), así el flujo exportado no trae el host de la instancia.\nconst peticion = $input.first().json;\nconst sufijo = '/.well-known/agent-card.json';\nlet base = String(peticion.webhookUrl || '');\nif (!base.endsWith(sufijo)) {\n  const cabeceras = peticion.headers || {};\n  const esquema = String(cabeceras['x-forwarded-proto'] || 'https').split(',')[0].trim();\n  base = `${esquema}://${cabeceras.host}/webhook/c2tf-tesoreria${sufijo}`;\n}\nbase = base.slice(0, -sufijo.length);\n\nconst modos = ['application/json'];\nreturn [{\n  json: {\n    ficha: {\n      name: 'Tesorería · reposición de fondos',\n      description:\n        'Agente de Tesorería de Comercial Los Alerces SpA (empresa ficticia), hecho en n8n. Arma la ' +\n        'solicitud de reposición de un fondo por rendir a partir de sus gastos aprobados: total, ' +\n        'agrupado por cuenta contable, y el detalle por gasto.',\n      supportedInterfaces: [{ url: base, protocolBinding: 'JSONRPC', protocolVersion: '1.0' }],\n      version: '1.0.0',\n      capabilities: { streaming: false },\n      defaultInputModes: modos,\n      defaultOutputModes: modos,\n      skills: [{\n        id: 'solicitar_reposicion',\n        name: 'Solicitar reposición',\n        description:\n          'Recibe el fondo (id, responsable, saldo inicial) y sus gastos aprobados (DataPart) y ' +\n          'responde la solicitud de reposición con número, fecha, total, totales por cuenta y detalle.',\n        tags: ['solicitar_reposicion', 'tesoreria'],\n        examples: ['Fondo FR-001 con 2 gastos aprobados: G-0101 $7.800 CTA-6100; G-0102 $45.000 CTA-5100.'],\n        inputModes: modos,\n        outputModes: modos,\n      }],\n    },\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "004dc8d8-bc4b-5d47-bbb6-91ee57ef2a80",
+      "name": "Responder ficha",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        240
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.ficha) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Encargo A2A (POST)": {
+      "main": [
+        [
+          {
+            "node": "Armar solicitud de reposición",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar solicitud de reposición": {
+      "main": [
+        [
+          {
+            "node": "Responder A2A",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ficha A2A (GET)": {
+      "main": [
+        [
+          {
+            "node": "Armar ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar ficha": {
+      "main": [
+        [
+          {
+            "node": "Responder ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "timezone": "America/Santiago"
+  },
+  "meta": {
+    "nota": "Exportado sin credenciales ni ids de la instancia. Ver n8n/README.md para importarlo."
+  }
+}

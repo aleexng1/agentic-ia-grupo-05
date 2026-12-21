@@ -1,0 +1,11 @@
+# Reglas propias de tarea-final-c2 (el .gitignore de la raíz no se toca).
+.env
+.venv/
+__pycache__/
+*.pyc
+*.db
+.pytest_cache/
+node_modules/
+# Avance parcial del evaluador (se borra solo al escribir el informe final).
+evidencias/ampliacion-evaluacion/avance-parcial.json
+evidencias/ampliacion-evaluacion/avance-parcial.tmp

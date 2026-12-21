@@ -1,0 +1,85 @@
+{
+  "health": {
+    "http": 200,
+    "ok": true
+  },
+  "entrada": {
+    "thread_id": "evidencia-8f001dfe-974b-4bd8-a6d9-53792d4ce008",
+    "texto": "¿Cuál es el tope de hotel para Jefe de tienda en P03?"
+  },
+  "fuente_esperada": "datos/politica_ficticia.md#P03",
+  "herramientas_esperadas": [
+    "tope_para",
+    "buscar_politica"
+  ],
+  "consultas_seguimiento": 2,
+  "resultado": "PASS",
+  "http_post": 202,
+  "aceptacion": {
+    "id_ejecucion": "0efb990a-c17b-4a68-b3bf-75c392e76478",
+    "thread_id": "evidencia-8f001dfe-974b-4bd8-a6d9-53792d4ce008",
+    "estado": "en_proceso"
+  },
+  "id_ejecucion": "0efb990a-c17b-4a68-b3bf-75c392e76478",
+  "http_get_registro": 200,
+  "seguimiento": {
+    "id_ejecucion": "0efb990a-c17b-4a68-b3bf-75c392e76478",
+    "thread_id": "evidencia-8f001dfe-974b-4bd8-a6d9-53792d4ce008",
+    "estado": "ok",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "duracion_ms": 2168,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "tope_para",
+      "buscar_politica"
+    ],
+    "fecha": "2026-11-28T21:59:05.004924+00:00",
+    "inicio": "2026-11-28T21:59:05+00:00",
+    "fin": "2026-11-28T21:59:07+00:00"
+  },
+  "respuesta": {
+    "id_ejecucion": "0efb990a-c17b-4a68-b3bf-75c392e76478",
+    "thread_id": "evidencia-8f001dfe-974b-4bd8-a6d9-53792d4ce008",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "tope_para",
+      "buscar_politica"
+    ],
+    "respuesta": "El tope documental para Hotel en P03 (Viajes Externos) es $325.000 CLP por documento. [Fuente: datos/politica_ficticia.md#P03] En GraphRAG, Jefe de tienda → Jefatura → P03:hotel es un recorrido de la propuesta organizacional ficticia, pendiente de aprobación. El monto no depende del nivel y el recorrido no autoriza un gasto."
+  },
+  "registro": {
+    "id_ejecucion": "0efb990a-c17b-4a68-b3bf-75c392e76478",
+    "thread_id": "evidencia-8f001dfe-974b-4bd8-a6d9-53792d4ce008",
+    "estado": "ok",
+    "estado_final": "ok",
+    "ruta": "consulta_politica",
+    "pasos": 0,
+    "duracion_ms": 2168,
+    "hubo_a2a": false,
+    "herramientas_usadas": [
+      "tope_para",
+      "buscar_politica"
+    ],
+    "fecha": "2026-11-28T21:59:05.004924+00:00",
+    "inicio": "2026-11-28T21:59:05+00:00",
+    "fin": "2026-11-28T21:59:07+00:00"
+  },
+  "validaciones": {
+    "id_ejecucion": true,
+    "thread_id": true,
+    "ruta": true,
+    "estado_final": true,
+    "herramientas": true,
+    "fuente": true,
+    "respuesta": true,
+    "solo_consulta": true,
+    "fila_persistida": true
+  },
+  "duracion_cliente_s": 3.141,
+  "captura_utc": "2026-11-28T21:59:01.728355+00:00"
+}
