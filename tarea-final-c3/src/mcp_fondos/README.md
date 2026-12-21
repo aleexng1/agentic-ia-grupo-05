@@ -11,7 +11,7 @@ Servidor MCP con la herramienta `consultar_fondo`, que reutiliza `src/principal/
   fondo con gastos aprobados, el ReAct le muestra al modelo el saldo vigente del hilo (RG-08).
 - **Errores:** fondo inexistente, timeout o falla al arrancar → `ToolException` de una línea; nunca un saldo inventado.
 
-Probarlo a mano (desde `tarea-final-c2/`, con el `.venv` activado):
+Probarlo a mano (desde `tarea-final-c3/`, con el `.venv` activado):
 
 ```
 python -m src.mcp_fondos.servidor --listar

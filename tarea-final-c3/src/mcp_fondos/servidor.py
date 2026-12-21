@@ -3,7 +3,7 @@
 Dueño: Matías (c2tf/matias-react-seguridad). Reutiliza la lógica de
 src/principal/herramientas/fondos.py (copiada de c1), que lee datos/fondos_ficticios.json.
 
-Se levanta con (desde tarea-final-c2/):  python -m src.mcp_fondos.servidor
+Se levanta con (desde tarea-final-c3/):  python -m src.mcp_fondos.servidor
 Transporte stdio: el cliente (src/principal/herramientas/consultar_fondo.py) lo arranca como
 proceso hijo, le habla por la entrada/salida estándar y lo cierra al terminar.
 Por eso este módulo nunca escribe en stdout: los avisos van a stderr.

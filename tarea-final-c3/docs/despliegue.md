@@ -10,7 +10,7 @@ por los nombres de las apps.
 
 | Variable | Para qué |
 |---|---|
-| `APP_BASE` | Buildpack de monorepo: `tarea-final-c2` |
+| `APP_BASE` | Buildpack de monorepo: `tarea-final-c3` |
 | `APP_MODULE` | Qué levanta el `Procfile`: `api.app:app` (principal) o `src.verificador.app:app` (verificador) |
 | `GOOGLE_API_KEY` | Clave de Gemini *(secreta)* |
 | `MODELO_PRINCIPAL` | `gemini-3.5-flash-lite` |

@@ -10,7 +10,7 @@ folios y montos. Cada imagen dice «DOCUMENTO DE PRUEBA» en grande.
     boleta-05-monto-distinto-01.png  igual a la 01 (emisor, RUT, folio y fecha), pero dice $54.000;
                                      se declaró $45.000 (evidencia A2A «uso del resultado», capturar_uso.py)
 
-Uso (desde tarea-final-c2/):  pip install Pillow && python datos/boletas/generar_boletas.py
+Uso (desde tarea-final-c3/):  pip install Pillow && python datos/boletas/generar_boletas.py
 Solo algunas (no reescribe las otras imágenes):  python datos/boletas/generar_boletas.py boleta-05
 Pillow solo hace falta para volver a generarlas; las imágenes ya están en el repo.
 """

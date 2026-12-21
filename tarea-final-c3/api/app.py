@@ -1,6 +1,6 @@
 """API del agente principal (FastAPI).
 
-Se levanta con (desde tarea-final-c2/):  uvicorn api.app:app --port 8000
+Se levanta con (desde tarea-final-c3/):  uvicorn api.app:app --port 8000
 En Heroku: APP_MODULE=api.app:app (ver Procfile y docs/reparto.md).
 
 - GET  /                          chat web (web/index.html), público

@@ -40,7 +40,7 @@ modelo propio, sin campos introducidos en v2.
    el interruptor deshabilitado durante el cambio. Alex coordina la integración del
    #119 al inicio de la ventana, antes de la migración; el despliegue se hace después
    de verificarla.
-2. Desde `tarea-final-c2/`, con el entorno Python del proyecto, configurar en el proceso
+2. Desde `tarea-final-c3/`, con el entorno Python del proyecto, configurar en el proceso
    `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` y `NEO4J_DATABASE` mediante el mecanismo
    aprobado para secretos. El CLI no lee `.env`. Confirmar el destino exacto
    `esquema://host:puerto/base`. Usar una credencial de lectura para las verificaciones y la app;

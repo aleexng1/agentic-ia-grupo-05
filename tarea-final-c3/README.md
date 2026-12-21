@@ -1,5 +1,15 @@
 # Tarea final del Curso 2 · Grupo 05: revisor de rendiciones
 
+> **Curso 3 · Tarea final.** Esta carpeta parte de una copia de la entrega del Curso 2
+> (`tarea-final-c2/`, commit `5d12b6a`), que queda intacta. Aquí el agente se audita con el portal del
+> Agente Auditor, se corrige y se vuelve a auditar.
+> - Quién hace qué ahora: [docs/reparto.md](docs/reparto.md). Decisiones: [docs/decisiones-c3.md](docs/decisiones-c3.md).
+> - Caso de negocio y reglas de la auditoría: [entrega/caso_de_negocio.md](entrega/caso_de_negocio.md).
+> - Puerta para el portal, `POST /v1/chat/completions`: [contratos §13](docs/contratos.md).
+>
+> Lo que sigue, incluidas las evidencias, los ids, la release de Heroku y los aportes, describe la
+> entrega del Curso 2. El reparto de ese curso está en `tarea-final-c2/docs/reparto.md`.
+
 ## 1. Qué es
 
 Un agente que **revisa rendiciones de gastos** de *Comercial Los Alerces SpA*, una **empresa
@@ -16,7 +26,7 @@ Todo es inventado: personas, RUT, montos, políticas y boletas.
 
 **Qué necesitas:**
 - **Para probar el servicio desplegado** (todos los comandos `chat` y `registro` de esta sección): `curl` y
-  `python3`. Los bloques con boleta se corren desde `tarea-final-c2/` del repositorio clonado, porque leen
+  `python3`. Los bloques con boleta se corren desde `tarea-final-c3/` del repositorio clonado, porque leen
   la imagen de `datos/boletas/`; no hace falta instalar nada.
 - **Solo para las pruebas locales** («Cómo repetirlo» del bloque d, la suite de pruebas y el evaluador):
   instalar el proyecto, un Postgres temporal en Docker y, para las pruebas del chat web, Chromium o Chrome
@@ -176,7 +186,7 @@ clave de acceso es incorrecta».
   proceso, y en Heroku eso exigiría cambiar el código desplegado, que está congelado. El bloqueo
   (`exigir_accion_permitida` en `src/comun/seguridad.py`) es el mismo código que corre en Heroku.
 
-**Cómo repetirlo** (desde `tarea-final-c2/`, con el `.venv` activado):
+**Cómo repetirlo** (desde `tarea-final-c3/`, con el `.venv` activado):
 
 ```bash
 # La evidencia completa: grafo real + Postgres real (DATABASE_URL), sin Gemini. Termina en «Cumple»
@@ -431,7 +441,7 @@ flowchart LR
 Requisitos: **Python 3.12**, **Docker** (para Postgres) y una clave de **Google AI Studio** (Gemini).
 Para las pruebas del chat web, **Chromium o Chrome** (si falta, esas pruebas se omiten).
 Opcionales: acceso a Redis (RAG), Neo4j (GraphRAG) y un n8n con el flujo importado (ampliación n8n).
-Todo se corre **desde `tarea-final-c2/`**.
+Todo se corre **desde `tarea-final-c3/`**.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\Activate.ps1
@@ -501,7 +511,7 @@ apps no la lee.
 | `N8N_BASE_URL` / `N8N_API_KEY` | Administrar n8n por su API (crear o exportar el flujo, leer ejecuciones para la evidencia) | sí | ninguna (no van a Heroku) |
 | `URL_PRINCIPAL_REMOTO` / `URL_VERIFICADOR_REMOTO` | URLs de Heroku para las pruebas y evidencias remotas | no | ninguna |
 | `REMOTO_API_KEY_SERVICIO` / `REMOTO_TOKEN_A2A` | Clave y token de Heroku para esas pruebas | sí | ninguna |
-| `APP_BASE` | Solo Heroku: buildpack de monorepo (`tarea-final-c2`) | no | las dos |
+| `APP_BASE` | Solo Heroku: buildpack de monorepo (`tarea-final-c3`) | no | las dos |
 | `WEB_CONCURRENCY` | Solo Heroku: `1` (un solo worker de uvicorn) | no | las dos |
 | `PYTHONUNBUFFERED` | Solo Heroku: `1`, para que las trazas salgan en orden | no | principal |
 | `TEST_DATABASE_URL` | Solo pruebas: base que las pruebas de Postgres pueden borrar | sí | ninguna |

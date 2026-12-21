@@ -484,13 +484,13 @@ revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_l
   - `revisar_gasto` falla al registrar el veredicto («Falta DATABASE_URL en .env…»).
   - **Abierto: pendiente de Sebastián:** un mensaje más claro o documentar el Postgres local. El
     README ya trae el comando de Docker.
-- **Despliegue (Sebastián):** dos apps de Heroku con el `Procfile` de `tarea-final-c2/`
+- **Despliegue (Sebastián):** dos apps de Heroku con el `Procfile` de `tarea-final-c3/`
   (`web: uvicorn $APP_MODULE --host 0.0.0.0 --port $PORT`):
   - principal: `APP_MODULE=api.app:app`;
   - verificador: `APP_MODULE=src.verificador.app:app`.
 
-  La opción preferida es el buildpack de monorepo con `APP_BASE=tarea-final-c2`; la alternativa,
-  `git subtree push --prefix tarea-final-c2 heroku main`. Los archivos de Heroku de la raíz del
+  La opción preferida es el buildpack de monorepo con `APP_BASE=tarea-final-c3`; la alternativa,
+  `git subtree push --prefix tarea-final-c3 heroku main`. Los archivos de Heroku de la raíz del
   repo (`Procfile`, `requirements.txt`, `.slugignore`) son del taller 02 y **no se tocan**.
 - **Abierto: pendiente de Sebastián.** Config Vars de Heroku:
   - el mismo `TOKEN_A2A` en las dos apps;

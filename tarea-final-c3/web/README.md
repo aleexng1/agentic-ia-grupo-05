@@ -8,7 +8,7 @@ tardías. No usa CDN ni tiene modo de demostración.
 
 ## Arranque local
 
-Desde `tarea-final-c2/`, con el entorno existente y sin cargar `.env`:
+Desde `tarea-final-c3/`, con el entorno existente y sin cargar `.env`:
 
 ```powershell
 $env:PYTHON_DOTENV_DISABLED = '1'

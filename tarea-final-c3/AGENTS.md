@@ -4,7 +4,7 @@
 
 Estas reglas valen para cualquier persona del grupo y para el asistente que use.
 
-1. **No salir de `tarea-final-c2/`.** No crear, cambiar ni borrar nada fuera de esta carpeta.
+1. **No salir de `tarea-final-c3/`.** No crear, cambiar ni borrar nada fuera de esta carpeta.
    En especial, no tocar el `Procfile`, el `requirements.txt` ni el `.slugignore` de la raíz:
    el taller 02 depende de ellos.
 2. **Respetar `docs/contratos.md`.** Nombres de herramientas, firmas, formato de `/chat`, encargo y
@@ -20,6 +20,6 @@ Estas reglas valen para cualquier persona del grupo y para el asistente que use.
 6. **Todo es ficticio.** "Comercial Los Alerces SpA", personas, RUT, montos y boletas son inventados.
 7. **`git add` solo de rutas de esta carpeta.** Nunca `git add .` ni `git add -A` (en el repo hay
    carpetas sin seguimiento que no se suben).
-8. **Antes de un PR:** `python -m pytest` desde `tarea-final-c2/` con el `.venv` activado, y que pase.
+8. **Antes de un PR:** `python -m pytest` desde `tarea-final-c3/` con el `.venv` activado, y que pase.
 9. **Código copiado de talleres anteriores:** se ajustan imports y rutas, no se reescribe sin acuerdo.
    El origen de cada archivo está en su docstring y en el README de su carpeta.

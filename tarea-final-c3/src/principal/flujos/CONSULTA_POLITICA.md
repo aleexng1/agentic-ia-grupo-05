@@ -120,7 +120,7 @@ del registro, sin incluir credenciales.
 | Tope de hotel sin contexto; días de vacaciones | Aclaración en el primer caso; abstención sin fuentes en el segundo, aunque KNN devuelva vecinos. |
 | Fallo de servicio en un entorno de ensayo autorizado | HTTP 502 al integrar la API, sin secretos ni tope atribuido a un cargo. No alterar el índice o catálogo para simular fallos. |
 
-En offline: desde `tarea-final-c2/`, con la carga de `.env` deshabilitada,
+En offline: desde `tarea-final-c3/`, con la carga de `.env` deshabilitada,
 ejecutar `python -m pytest tests/test_consulta_politica_eduardo.py`. Las
 pruebas usan mocks de las búsquedas y del modelo; no son evidencia de
 ejecución en Redis, Neo4j ni Gemini.

@@ -76,7 +76,7 @@ el saldo operativo se consulta mediante MCP.
 
 ## Plan offline
 
-Desde `tarea-final-c2/`, en PowerShell:
+Desde `tarea-final-c3/`, en PowerShell:
 
 ```powershell
 & .\.venv\Scripts\python.exe -X utf8 -B -m src.conocimiento.grafo.cargar_grafo --plan
@@ -168,7 +168,7 @@ RETURN a.id AS origen, type(r) AS tipo, b.id AS destino ORDER BY origen, tipo, d
 ```
 
 En otro proceso con las credenciales de lectura y la misma base, ejecutar el diagnóstico
-desde `tarea-final-c2/`. Solo después de la carga real autorizada:
+desde `tarea-final-c3/`. Solo después de la carga real autorizada:
 
 ```powershell
 @'

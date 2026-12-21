@@ -921,7 +921,7 @@ def revisar_caso(
 def _principal() -> None:
     """Corre un caso del golden set de c1 desde la terminal, sin servidor (para evidencias).
 
-    Uso (desde tarea-final-c2/):  python -m src.principal.flujos.revisar_gasto GS-01
+    Uso (desde tarea-final-c3/):  python -m src.principal.flujos.revisar_gasto GS-01
     Con MOSTRAR_TRAZAS=1 (por defecto) se ve cada paso: llm → herramienta → observación.
     Al final imprime el resumen de revisar_caso. Usa Gemini de verdad (GOOGLE_API_KEY).
     """

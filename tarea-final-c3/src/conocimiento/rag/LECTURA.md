@@ -31,7 +31,7 @@ embedding. Las operaciones adicionales de conexión de Redis pueden incluir
    los límites del lector: 3 s al conectar y 5 s de socket, sin reintentos de
    Redis. Gemini recibe un timeout de solicitud de 10 s y un intento.
 
-## Corrida posterior, desde `tarea-final-c2/` en PowerShell
+## Corrida posterior, desde `tarea-final-c3/` en PowerShell
 
 Una vez autorizada y configurada, ejecutar primero una consulta conocida:
 

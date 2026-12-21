@@ -32,7 +32,7 @@ _CAMPOS = ("id_fondo", "responsable", "saldo_inicial", "saldo_actual", "gastos_a
 
 
 def _parametros_servidor() -> StdioServerParameters:
-    """Cómo arrancar el servidor MCP: el mismo Python, como módulo, desde tarea-final-c2/.
+    """Cómo arrancar el servidor MCP: el mismo Python, como módulo, desde tarea-final-c3/.
 
     Se le pasa el entorno completo del proceso. Sin `env`, la librería MCP solo copia unas
     pocas variables (HOME, PATH...) y deja fuera LD_LIBRARY_PATH; en Heroku el Python hijo

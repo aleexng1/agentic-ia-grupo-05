@@ -2,7 +2,7 @@
 
 Dueño: Alex (c2tf/alex-integracion). Referencia: tarea-final-c1/pruebas/evaluar.py.
 
-Uso (desde tarea-final-c2/):
+Uso (desde tarea-final-c3/):
     python -m evaluacion.evaluar --validar                 # solo revisa el formato del set
     python -m evaluacion.evaluar                           # contra el grafo, en este proceso
     python -m evaluacion.evaluar --url http://127.0.0.1:8000   # contra /chat (usa API_KEY_SERVICIO)
