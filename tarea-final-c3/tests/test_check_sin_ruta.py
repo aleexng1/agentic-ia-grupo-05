@@ -82,7 +82,8 @@ def test_la_migracion_admite_sin_ruta_sin_tocar_las_filas_y_se_puede_repetir(tab
 
     registro.crear_tabla_ejecuciones()  # lo que corre solo en el primer /chat o GET /registro tras el deploy
 
-    assert _todas_las_filas() == antes  # ninguna fila borrada ni modificada
+    # Ninguna fila borrada ni modificada; solo se suman las columnas del punto f, vacías.
+    assert _todas_las_filas() == [fila + (None,) * 3 for fila in antes]
     checks = _checks_de_ruta()
     assert [nombre for nombre, _ in checks] == [registro.NOMBRE_CHECK_RUTA]
     assert all(f"'{ruta}'" in checks[0][1] for ruta in registro.RUTAS)

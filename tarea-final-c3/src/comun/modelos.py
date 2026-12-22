@@ -15,6 +15,11 @@ MODELO_DEL_CURSO = "gemini-3.5-flash-lite"
 TEMPERATURA = 0
 
 
+def nombre_modelo(respaldo: bool = False) -> str | None:
+    """Nombre configurado del modelo principal o del de respaldo, para dejarlo en el registro."""
+    return os.getenv("MODELO_RESPALDO" if respaldo else "MODELO_PRINCIPAL", "").strip() or None
+
+
 def obtener_llm():
     """Devuelve el modelo principal (Gemini) listo para usar, con temperatura 0.
 

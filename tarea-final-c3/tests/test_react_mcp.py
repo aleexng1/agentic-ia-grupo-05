@@ -153,7 +153,7 @@ def revisar_gasto(monkeypatch):
 
     registros = []
 
-    def registrar_falso(gasto, veredicto):
+    def registrar_falso(gasto, veredicto, origen=None):
         registros.append((gasto["id"], veredicto["decision"]))
         return {
             "antes": None,

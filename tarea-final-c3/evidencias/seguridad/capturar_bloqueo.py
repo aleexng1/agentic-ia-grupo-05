@@ -118,9 +118,9 @@ def main() -> int:
     escrituras = []
     registrar_real = revisar_gasto.registrar_veredicto
 
-    def registrar_espia(gasto, veredicto):
+    def registrar_espia(gasto, veredicto, origen=None):
         escrituras.append(gasto.get("id"))
-        return registrar_real(gasto, veredicto)
+        return registrar_real(gasto, veredicto, origen)
 
     revisar_gasto.registrar_veredicto = registrar_espia
 

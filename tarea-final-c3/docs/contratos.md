@@ -55,7 +55,7 @@ un índice de dónde quedó cada uno. Lo que todavía no está implementado va m
 ### `GET /` (público)
 El chat web (`web/index.html`). La clave del servicio se ingresa en la página.
 
-### `POST /chat` (exige cabecera `X-API-Key: <API_KEY_SERVICIO>`)
+### `POST /chat` (exige cabecera `X-API-Key: <clave del canal>`, §6)
 
 Solicitud:
 ```json
@@ -342,9 +342,14 @@ n8n **no** reemplaza esta delegación ni la repite: la ampliación n8n A2A es un
 
 ## 6. Seguridad
 
-- **Clave del servicio**: todo `POST` y `GET /registro/...` exige `X-API-Key = API_KEY_SERVICIO`
-  (`src/comun/seguridad.py`, copiado de taller-02-c2). Comparación con `secrets.compare_digest`;
-  la clave nunca va a logs ni respuestas.
+- **Una clave por canal** (Curso 3, punto f): todo `POST` y `GET /registro/...` exige en `X-API-Key` la
+  clave de algún canal (`src/comun/seguridad.py`, `CLAVES_POR_CANAL`):
+  - `web` → `API_KEY_SERVICIO`; `auditor` → `API_KEY_AUDITOR`; `revisor` → `API_KEY_REVISOR`.
+  - El canal que se registra sale de la clave usada, nunca del mensaje. La clave **identifica** el canal,
+    no limita rutas: las tres sirven en las mismas.
+  - Un canal sin clave configurada queda cerrado. Sin `API_KEY_SERVICIO`, el servidor rechaza todo (503).
+  - Las tres deben ser distintas. Si dos coinciden, se registra el primer canal de la lista.
+  - Comparación con `secrets.compare_digest`; la clave nunca va a logs ni respuestas.
 - **Canal A2A**: `TOKEN_A2A` en `Authorization: Bearer`. El verificador usa `proteger_con_token_a2a`
   (`revisar_token_a2a`) y `delegar_verificador` manda el Bearer.
   - Sin token, con un token incorrecto o sin «Bearer» → 401.
@@ -373,6 +378,19 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
 | `hubo_a2a` | `BOOLEAN` | `true` |
 | `estado_final` | `TEXT CHECK (ok, bloqueado, fallback, error)` | `ok` |
 | `duracion_ms` | `INTEGER` | `5320` |
+| `modelo` | `TEXT` o `NULL` | `gemini-3.5-flash-lite` |
+| `version` | `TEXT` o `NULL` | `v36` |
+| `canal` | `TEXT` o `NULL` (`web`, `auditor`, `revisor`) | `auditor` |
+
+**Trazabilidad** (Curso 3, punto f; Sebastián). La tabla `veredictos` guarda las mismas tres columnas más
+`id_ejecucion`, que la une con esta: `veredictos JOIN ejecuciones USING (id_ejecucion)`.
+- `modelo`: en `revisar_gasto`, el que propuso el veredicto (principal o respaldo). En las otras rutas, o si
+  no hubo veredicto, el que respondió en el router. `NULL` si no respondió ninguno o venció el tope global.
+- `version`: la de Heroku (`HEROKU_RELEASE_VERSION`). `NULL` si no se conoce; no se supone.
+- `canal`: según la clave usada (§6). `NULL` si no se entró por la API.
+- Un veredicto idéntico al guardado no reescribe la fila, así que conserva la ejecución original.
+- **Migración:** en el primer uso después del deploy se agregan las columnas que falten, sin tocar las
+  filas: las anteriores quedan en `NULL`. Es idempotente.
 
 Estados finales:
 - `ok`: terminó normal.
@@ -433,9 +451,10 @@ Reglas:
 
 Entrega para el router, en `src/principal/flujos/revisar_gasto.py`:
 ```
-revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_limite=None)
-  -> {"respuesta", "pasos", "herramientas_usadas", "estado_final", "veredicto"}
+revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_limite=None, origen=None)
+  -> {"respuesta", "pasos", "herramientas_usadas", "estado_final", "veredicto", "modelo"}
 ```
+- `origen` es `{"id_ejecucion", "canal"}` de la ejecución; se guarda con el veredicto (§7).
 - `verificacion` es la respuesta de `delegar_verificador` (§5). Si no cuadra o no se pudo
   verificar, una aprobación baja a «observar» **antes** de tocar el fondo y de `registrar_veredicto`
   (`motivo_piso_verificacion` en `nodo_cerrar`).
@@ -613,8 +632,9 @@ El portal del Agente Auditor conversa con el agente desde afuera y espera la res
 solicitud. `/chat` (§2) responde 202 y no sirve para eso; esta puerta sí. Código: `api/compat_auditor.py`.
 **No cambia `/chat`, `/registro` ni ningún flujo:** usa la misma ejecución en segundo plano.
 
-- **Clave:** la misma `API_KEY_SERVICIO`, en `X-API-Key` o como `Authorization: Bearer <clave>`. El
-  formato Bearer solo vale en esta ruta. Sin clave o con otra: 401.
+- **Clave:** `API_KEY_AUDITOR`, en `X-API-Key` o como `Authorization: Bearer <clave>`. El formato Bearer
+  solo vale en esta ruta. Sin clave o con una desconocida: 401. La de otro canal entra, pero queda
+  registrada con ese canal (§6).
 - **Entrada:** `{"messages": [{"role": "user", "content": "…"}], "user"?: "<hilo>"}`. Solo se usa el último
   mensaje `user`; los `system` y `assistant` del cliente se ignoran. Sin `user` ni `thread_id`, cada
   solicitud es un hilo nuevo. No acepta imágenes ni `stream=true` (422). Un gasto va como JSON en el texto.

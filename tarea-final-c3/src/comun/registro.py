@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS ejecuciones (
 _COLUMNAS_EJECUCION = (
     "id_ejecucion", "fecha", "ruta", "pasos", "herramientas_usadas", "hubo_a2a", "estado_final", "duracion_ms",
 )
+# Curso 3, punto f. Admiten NULL: las filas anteriores no tienen el dato y no se inventa.
+_COLUMNAS_TRAZA = ("modelo", "version", "canal")
 
 _tabla_lista = False
 
@@ -165,8 +167,21 @@ def migrar_check_ruta(conexion) -> bool:
     return True
 
 
+def agregar_columnas(conexion, tabla: str, columnas: tuple[str, ...]) -> None:
+    """Agrega a `tabla` las columnas TEXT que falten. No toca las filas: quedan en NULL. Idempotente."""
+    existentes = {
+        nombre for (nombre,) in conexion.execute(
+            "SELECT attname FROM pg_attribute WHERE attrelid = %s::regclass AND attnum > 0 AND NOT attisdropped",
+            (tabla,),
+        )
+    }
+    for columna in columnas:
+        if columna not in existentes:  # sin nada que agregar, no se bloquea la tabla con un ALTER
+            conexion.execute(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} TEXT")
+
+
 def crear_tabla_ejecuciones() -> None:
-    """Crea la tabla `ejecuciones` si no existe y deja al día el CHECK de `ruta`.
+    """Crea la tabla `ejecuciones` si no existe y deja al día sus columnas y el CHECK de `ruta`.
 
     Se puede llamar varias veces. Corre en el primer guardar/leer de cada proceso, así que la
     migración del CHECK se aplica sola en el primer /chat o GET /registro después de un deploy.
@@ -174,6 +189,7 @@ def crear_tabla_ejecuciones() -> None:
     global _tabla_lista
     with conectar_postgres() as conexion:
         conexion.execute(_ESQUEMA_EJECUCIONES)
+        agregar_columnas(conexion, "ejecuciones", _COLUMNAS_TRAZA)
         conexion.commit()
         migrar_check_ruta(conexion)
     _tabla_lista = True
@@ -191,15 +207,15 @@ def guardar_ejecucion(ejecucion: dict) -> None:
     try:
         if not _tabla_lista:
             crear_tabla_ejecuciones()
-        fila = {c: ejecucion[c] for c in _COLUMNAS_EJECUCION}
+        fila = {c: ejecucion[c] for c in _COLUMNAS_EJECUCION} | {c: ejecucion.get(c) for c in _COLUMNAS_TRAZA}
         fila["herramientas_usadas"] = Jsonb(list(ejecucion["herramientas_usadas"]))
         with conectar_postgres() as conexion:
             conexion.execute(
                 """
                 INSERT INTO ejecuciones (id_ejecucion, fecha, ruta, pasos, herramientas_usadas,
-                                         hubo_a2a, estado_final, duracion_ms)
+                                         hubo_a2a, estado_final, duracion_ms, modelo, version, canal)
                 VALUES (%(id_ejecucion)s, %(fecha)s, %(ruta)s, %(pasos)s, %(herramientas_usadas)s,
-                        %(hubo_a2a)s, %(estado_final)s, %(duracion_ms)s)
+                        %(hubo_a2a)s, %(estado_final)s, %(duracion_ms)s, %(modelo)s, %(version)s, %(canal)s)
                 ON CONFLICT (id_ejecucion) DO NOTHING
                 """,
                 fila,
@@ -218,7 +234,7 @@ def leer_ejecucion(id_ejecucion: str) -> dict | None:
     with conectar_postgres() as conexion:
         cursor = conexion.cursor(row_factory=dict_row)
         cursor.execute(
-            "SELECT " + ", ".join(_COLUMNAS_EJECUCION) + " FROM ejecuciones WHERE id_ejecucion = %s",
+            "SELECT " + ", ".join(_COLUMNAS_EJECUCION + _COLUMNAS_TRAZA) + " FROM ejecuciones WHERE id_ejecucion = %s",
             (id_ejecucion,),
         )
         fila = cursor.fetchone()

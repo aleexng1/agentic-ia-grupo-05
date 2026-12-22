@@ -14,7 +14,7 @@ Decisiones de diseño:
 """
 
 from src.comun.contrato import DECISIONES, Gasto, Veredicto
-from src.comun.registro import conectar_postgres
+from src.comun.registro import agregar_columnas, conectar_postgres
 
 _ESQUEMA = """
 CREATE TABLE IF NOT EXISTS veredictos (
@@ -35,6 +35,16 @@ _COLUMNAS_CONTENIDO = (
     "id_fondo", "monto", "decision", "motivo", "politica_sugerida", "categoria_sugerida", "cuenta_sugerida",
 )
 
+# De dónde salió el veredicto (Curso 3, punto f). Se repiten modelo, versión y canal, que también están
+# en `ejecuciones`, porque esas filas se guardan 12 meses y los veredictos no se borran.
+_COLUMNAS_ORIGEN = ("id_ejecucion", "modelo", "version", "canal")
+
+
+def _preparar_tabla(conexion) -> None:
+    """Crea la tabla si no existe y le agrega las columnas de origen, sin tocar las filas."""
+    conexion.execute(_ESQUEMA)
+    agregar_columnas(conexion, "veredictos", _COLUMNAS_ORIGEN)
+
 
 def _foto(conexion, id_gasto: str) -> dict:
     """Estado del registro: cantidad de filas, filas por decisión y la fila de este gasto."""
@@ -54,8 +64,11 @@ def _foto(conexion, id_gasto: str) -> dict:
     return {"registros": total, "por_decision": por_decision, "gasto": gasto}
 
 
-def registrar_veredicto(gasto: Gasto, veredicto: Veredicto) -> dict:
+def registrar_veredicto(gasto: Gasto, veredicto: Veredicto, origen: dict | None = None) -> dict:
     """Guarda el veredicto de un gasto y devuelve el estado antes y después.
+
+    `origen`: {"id_ejecucion", "modelo", "version", "canal"} de la ejecución que lo produjo. Lo que
+    falte queda en NULL. Si el veredicto es idéntico al guardado, la fila conserva su origen.
 
     Devuelve un diccionario con al menos:
         "antes":   cómo estaba el registro antes de guardar (ej. cantidad de filas),
@@ -73,10 +86,11 @@ def registrar_veredicto(gasto: Gasto, veredicto: Veredicto) -> dict:
         "politica_sugerida": veredicto["politica_sugerida"],
         "categoria_sugerida": veredicto["categoria_sugerida"],
         "cuenta_sugerida": veredicto["cuenta_sugerida"],
+        **{c: (origen or {}).get(c) for c in _COLUMNAS_ORIGEN},
     }
     # La transacción se confirma al salir del primer "with" (o se deshace si hay error).
     with conectar_postgres() as conexion:
-        conexion.execute(_ESQUEMA)
+        _preparar_tabla(conexion)
         antes = _foto(conexion, gasto["id"])
         previa = antes["gasto"]
         if previa and all(previa[c] == nueva[c] for c in _COLUMNAS_CONTENIDO):
@@ -86,14 +100,18 @@ def registrar_veredicto(gasto: Gasto, veredicto: Veredicto) -> dict:
             conexion.execute(
                 """
                 INSERT INTO veredictos (id_gasto, id_fondo, monto, decision, motivo, politica_sugerida,
-                                        categoria_sugerida, cuenta_sugerida, registrado_en)
+                                        categoria_sugerida, cuenta_sugerida, registrado_en,
+                                        id_ejecucion, modelo, version, canal)
                 VALUES (%(id_gasto)s, %(id_fondo)s, %(monto)s, %(decision)s, %(motivo)s,
-                        %(politica_sugerida)s, %(categoria_sugerida)s, %(cuenta_sugerida)s, now())
+                        %(politica_sugerida)s, %(categoria_sugerida)s, %(cuenta_sugerida)s, now(),
+                        %(id_ejecucion)s, %(modelo)s, %(version)s, %(canal)s)
                 ON CONFLICT (id_gasto) DO UPDATE SET
                     id_fondo = EXCLUDED.id_fondo, monto = EXCLUDED.monto, decision = EXCLUDED.decision,
                     motivo = EXCLUDED.motivo, politica_sugerida = EXCLUDED.politica_sugerida,
                     categoria_sugerida = EXCLUDED.categoria_sugerida,
-                    cuenta_sugerida = EXCLUDED.cuenta_sugerida, registrado_en = EXCLUDED.registrado_en
+                    cuenta_sugerida = EXCLUDED.cuenta_sugerida, registrado_en = EXCLUDED.registrado_en,
+                    id_ejecucion = EXCLUDED.id_ejecucion, modelo = EXCLUDED.modelo,
+                    version = EXCLUDED.version, canal = EXCLUDED.canal
                 """,
                 nueva,
             )
@@ -110,7 +128,7 @@ def registrar_veredicto(gasto: Gasto, veredicto: Veredicto) -> dict:
 def leer_registro() -> list[dict]:
     """Devuelve todas las filas del registro (para mostrarlas en el notebook)."""
     with conectar_postgres() as conexion:
-        conexion.execute(_ESQUEMA)
+        _preparar_tabla(conexion)
         cursor = conexion.cursor()
         cursor.execute("SELECT * FROM veredictos ORDER BY registrado_en, id_gasto")
         columnas = [descripcion.name for descripcion in cursor.description]
@@ -125,6 +143,6 @@ def leer_registro() -> list[dict]:
 def reiniciar_registro() -> None:
     """Deja la tabla de veredictos vacía, sin tocar nada más. Solo para pruebas."""
     with conectar_postgres() as conexion:
-        conexion.execute(_ESQUEMA)
+        _preparar_tabla(conexion)
         conexion.execute("DELETE FROM veredictos")
     return None

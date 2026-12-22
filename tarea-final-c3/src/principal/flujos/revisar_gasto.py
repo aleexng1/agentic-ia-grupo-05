@@ -29,8 +29,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from src.comun.config import registrar_traza
-from src.comun.modelos import TEMPERATURA, obtener_llm
+from src.comun.config import registrar_traza, version_app
+from src.comun.modelos import TEMPERATURA, nombre_modelo, obtener_llm
 from src.comun.contrato import DECISIONES, MAX_PASOS, Decision, EstadoAgente, EstadoFondo, Gasto, Veredicto
 from src.comun.seguridad import AccionNoAutorizada, exigir_accion_permitida
 from src.principal.herramientas.validar_gasto import (
@@ -111,6 +111,8 @@ class EstadoRevision(EstadoAgente):
     verificacion: NotRequired[dict | None]  # respuesta del verificador A2A (o None si no hubo boleta)
     uso_respaldo: NotRequired[bool]  # True si respondió MODELO_RESPALDO en el ReAct o en el juez
     hora_limite: NotRequired[str | None]  # ISO UTC; pasada esa hora no se registra nada (contratos §11.1 ter)
+    origen: NotRequired[dict | None]  # {"id_ejecucion", "canal"}: se guardan con el veredicto (contratos §7)
+    modelo: NotRequired[str | None]  # el que propuso el veredicto (principal o respaldo)
 
 
 MENSAJE_TIEMPO_AGOTADO = (
@@ -740,7 +742,10 @@ def construir_agente(checkpointer=None):
                 f"Ajusté la propuesta del agente ({propuesta.upper()}): {'; '.join(ajustes)}."
             )
 
-        registro = registrar_veredicto(gasto, veredicto)
+        # El que propuso el veredicto: el respaldo es «pegajoso», así que desde la primera falla propone él.
+        modelo = nombre_modelo(respaldo=bool(estado.get("uso_respaldo")))
+        origen = {**(estado.get("origen") or {}), "modelo": modelo, "version": version_app()}
+        registro = registrar_veredicto(gasto, veredicto, origen)
         registrar_traza(
             "fondo",
             {"antes": resumen_fondo(fondo), "despues": resumen_fondo(nuevo_fondo)},
@@ -764,6 +769,7 @@ def construir_agente(checkpointer=None):
         )
         actualizaciones = {
             "uso_respaldo": bool(estado.get("uso_respaldo")) or bool(juicio.get("uso_respaldo")),
+            "modelo": modelo,
             "veredicto": veredicto,
             "fondo": nuevo_fondo,
             "clasificacion": {**clasificacion, "razon": veredicto["motivo"]},
@@ -847,12 +853,14 @@ def conversar_con_caso(
     fondo: EstadoFondo | None = None,
     verificacion: dict | None = None,
     hora_limite: datetime | None = None,
+    origen: dict | None = None,
 ) -> str:
-    """Inicia un turno con el gasto original y, opcionalmente, el fondo, la verificación A2A y la hora límite."""
+    """Inicia un turno con el gasto original y, si vienen, el fondo, la verificación A2A, la hora límite y el origen."""
     estado_inicial = {
         "gasto": gasto,
         "verificacion": verificacion,
         "hora_limite": hora_limite.isoformat() if hora_limite else None,
+        "origen": origen,
     }
     if fondo is not None:
         estado_inicial["fondo"] = fondo
@@ -883,6 +891,7 @@ def revisar_caso(
     fondo: EstadoFondo | None = None,
     verificacion: dict | None = None,
     hora_limite: datetime | None = None,
+    origen: dict | None = None,
 ) -> dict:
     """Revisa un gasto y devuelve lo que necesitan el router y la tabla `ejecuciones`.
 
@@ -891,7 +900,8 @@ def revisar_caso(
 
     Es la entrega del flujo revisar_gasto para Alex (docs/reparto.md):
         {"respuesta": str, "pasos": int, "herramientas_usadas": list[str],
-         "estado_final": "ok" | "fallback" | "bloqueado" | "error", "veredicto": Veredicto | None}
+         "estado_final": "ok" | "fallback" | "bloqueado" | "error", "veredicto": Veredicto | None,
+         "modelo": str | None}
     - "ok": cerró con un veredicto válido.
     - "fallback": cerró con veredicto, pero respondió el modelo de respaldo.
     - "bloqueado": el modelo pidió una acción fuera de ACCIONES_PERMITIDAS; no se ejecutó nada.
@@ -901,13 +911,15 @@ def revisar_caso(
     `verificacion`: la respuesta del verificador A2A, si hubo boleta. Si no cuadra o no se pudo
     verificar, una aprobación baja a "observar" ANTES de registrar el veredicto y tocar el fondo.
 
+    `origen`: {"id_ejecucion", "canal"} de esta ejecución; se guarda junto al veredicto.
+
     El LLM solo lee mensajes: si `mensaje` no trae ya el gasto, se le agrega como JSON
     (igual que tarea-final-c1/pruebas/evaluar.py). El grafo igual valida y registra el
     gasto original del estado, no lo que diga el texto.
     """
     if MARCA_GASTO not in mensaje:
         mensaje = mensaje + MARCA_GASTO + json.dumps(gasto, ensure_ascii=False)
-    respuesta = conversar_con_caso(agente, mensaje, hilo, gasto, fondo, verificacion, hora_limite)
+    respuesta = conversar_con_caso(agente, mensaje, hilo, gasto, fondo, verificacion, hora_limite, origen)
     estado = agente.get_state({"configurable": {"thread_id": hilo}}).values
     return {
         "respuesta": respuesta,
@@ -915,6 +927,7 @@ def revisar_caso(
         "herramientas_usadas": list(estado.get("herramientas_usadas", [])),
         "estado_final": estado_final_del_turno(estado),
         "veredicto": estado.get("veredicto"),
+        "modelo": estado.get("modelo"),
     }
 
 
@@ -965,6 +978,8 @@ def _conversar_con_estado(agente, mensaje: str, hilo: str, estado_inicial: dict)
         "uso_respaldo": False,
         "verificacion": None,
         "hora_limite": None,
+        "origen": None,
+        "modelo": None,
         "gasto": None,
         "clasificacion": None,
         "validacion": None,
