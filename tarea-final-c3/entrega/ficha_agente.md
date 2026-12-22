@@ -5,7 +5,7 @@
 **Fecha de revisión:** 22 de diciembre de 2026\
 **Código revisado:** `d78422fd2fc5ccfb60519a7f708ce1a0452501e8`\
 **Carpeta:** `tarea-final-c3/` · **Rama de trabajo prevista:** `c3tf/eduardo-ficha`\
-**Estado del documento:** borrador para revisión, correspondiente al sistema anterior a las correcciones del Curso 3.
+**Estado del documento:** versión para la primera auditoría, correspondiente al sistema anterior a las correcciones del Curso 3.
 
 > Esta ficha describe el código de la versión indicada. La sección 10 distingue la revisión estática y las pruebas locales de Eduardo de la evidencia de despliegue de Sebastián (PR #151) y de las pruebas de manipulación de Matías (PR #152). Las capacidades pendientes se declaran como límites, no como controles operativos.
 >
@@ -57,7 +57,7 @@ El router, el ReAct y la llamada al juez son componentes lógicos del principal;
 | Capacidad | Qué hace el código | Límite relevante |
 |---|---|---|
 | `buscar_politica` — RAG documental | Consulta Redis y devuelve política, texto, fuente y puntaje. Contrasta el fragmento con una referencia documental versionada. | La coincidencia documental no garantiza que el LLM interprete bien una regla. Si no puede comprobar la evidencia, informa un error. |
-| Lector Redis | Consulta el índice existente; comprueba esquema HASH, vector FLOAT32 de 3072 dimensiones, COSINE y FLAT. Usa consultas de inspección y búsqueda, sin crear ni recargar el índice. | El índice y el modelo de embeddings efectivos dependen de configuración; no se verificó su despliegue en esta revisión. |
+| Lector Redis | Consulta el índice existente; comprueba esquema HASH, vector FLOAT32 de 3072 dimensiones, COSINE y FLAT. Usa consultas de inspección y búsqueda, sin crear ni recargar el índice. | El índice y el modelo de embeddings dependen de configuración. El modelo leído de Heroku está en la sección 5; el índice desplegado no se verificó en esta revisión. |
 | GraphRAG — Neo4j | Recorre relaciones de cargo, nivel, categoría y tope; existen consultas relacionadas con fondos. Contrasta los resultados con el catálogo de referencia. | Los recorridos pertenecen a una propuesta académica; no son una autorización de gasto. Una categoría ambigua requiere contexto. |
 | `consultar_fondo` — MCP | Un servidor MCP por entrada/salida estándar devuelve el fondo inicial ficticio, sin modificarlo. | El saldo actualizado vive en el estado de la conversación, no en un saldo bancario global. |
 | `validar_gasto` | Aplica requisitos documentales, plazo, topes, unidad y campos de la política suministrada; devuelve incumplimientos y cuenta. | Depende de que la clasificación elegida sea correcta; no convierte toda interpretación semántica en una regla determinista. |
@@ -70,18 +70,27 @@ El puntaje de RAG es el **negativo de la distancia** recibida de Redis: un valor
 
 ## 5. Modelos y configuración observable
 
-| Uso | Lo que permite afirmar el código | Lo que no se comprobó |
+Los valores de Heroku de esta sección fueron **leídos por Sebastián el 22-12-2026**. Eduardo no los comprobó por su cuenta.
+
+| Variable | Principal | Verificador |
 |---|---|---|
-| Router y revisor | Usan `ChatGoogleGenerativeAI`. El nombre del modelo principal se obtiene de `MODELO_PRINCIPAL`. | El valor configurado actualmente en cada entorno. |
-| Modelo de referencia | `src/comun/modelos.py` declara `MODELO_DEL_CURSO = "gemini-3.5-flash-lite"` y temperatura solicitada 0. | Que esa constante sea necesariamente el modelo desplegado. `obtener_llm` exige una configuración explícita. |
-| Respaldo | Existe soporte de `MODELO_RESPALDO`, con uso señalado como `fallback` cuando corresponde. El ReAct y el juez pueden continuar directamente con el respaldo después de un fallo. | El nombre efectivo del respaldo, su disponibilidad y su cuota. |
+| `MODELO_PRINCIPAL` | `gemini-3.5-flash-lite` | `gemini-3.5-flash-lite` |
+| `MODELO_RESPALDO` | `gemini-3.5-flash` | Sin respaldo |
+| `EMBEDDING_MODEL` | `models/gemini-embedding-001` | No se informó |
+| `MAX_PASOS_REACT` | 6 (10 por defecto en el código) | No se informó |
+
+| Uso | Lo que permite afirmar el código | Valor en Heroku y lo que no se comprobó |
+|---|---|---|
+| Router y revisor | Usan `ChatGoogleGenerativeAI`. El nombre del modelo principal se obtiene de `MODELO_PRINCIPAL`. | En Heroku: `gemini-3.5-flash-lite`. No se comprobaron otros entornos. |
+| Modelo de referencia | `src/comun/modelos.py` declara `MODELO_DEL_CURSO = "gemini-3.5-flash-lite"` y temperatura solicitada 0. | Coincide con el modelo principal configurado en Heroku. La constante no lo fija: `obtener_llm` exige una configuración explícita. |
+| Respaldo | Existe soporte de `MODELO_RESPALDO`, con uso señalado como `fallback` cuando corresponde. El ReAct y el juez pueden continuar directamente con el respaldo después de un fallo. | En Heroku: `gemini-3.5-flash`. No se comprobó su disponibilidad ni su cuota. |
 | Juez | Usa los constructores del modelo principal y, si se configura, del respaldo; valida una salida estructurada con `valido` y `razon`. | La corrida local de Eduardo no evaluó al juez con Gemini real. |
-| Visión | El verificador llama al modelo configurado de su aplicación y solicita una lectura estructurada de la imagen. | El modelo efectivo del verificador en Heroku. |
-| Embeddings | El lector usa `GoogleGenerativeAIEmbeddings` con el nombre recibido por `EMBEDDING_MODEL`. | El valor real de esa variable y la compatibilidad del servicio desplegado en este momento. |
+| Visión | El verificador llama al modelo configurado de su aplicación y solicita una lectura estructurada de la imagen. | En Heroku: `gemini-3.5-flash-lite`, sin respaldo. |
+| Embeddings | El lector usa `GoogleGenerativeAIEmbeddings` con el nombre recibido por `EMBEDDING_MODEL`. | En Heroku: `models/gemini-embedding-001`. No se comprobó la compatibilidad del servicio desplegado en este momento. |
 | Alias del portal | La respuesta compatible usa `model = "revisor-rendiciones-grupo05"`. | Ese alias **no identifica el modelo Gemini que respondió**. |
 | Tesorería | El principal integra un servicio n8n por A2A. | El modelo interno del servicio remoto no queda determinado por los módulos Python aquí revisados. |
 
-Son parámetros declarados en el código y nombres de configuración, no valores leídos de archivos secretos. Tampoco se interpreta temperatura 0 como garantía de resultados idénticos. (S11, S13, S16, S20, S21)
+Son parámetros declarados en el código, nombres de configuración y los valores de Heroku indicados arriba; ninguno es una clave. Tampoco se interpreta temperatura 0 como garantía de resultados idénticos. (S11, S13, S16, S20, S21)
 
 ## 6. Datos y persistencia
 
@@ -104,7 +113,7 @@ Las retenciones de **12 meses para ejecuciones**, **90 días para conversaciones
 
 ### 7.1 Reglas del negocio
 
-La política contiene las reglas RG-01 a RG-10 y las políticas específicas P01 a P10. Estas reglas son distintas de las reglas AUD del caso de auditoría. El caso de negocio de la versión revisada contiene AUD-01 a AUD-20. [El PR #153](https://github.com/aleexng1/agentic-ia-grupo-05/pull/153) propone AUD-21 para cubrir, entre otros casos, observar un gasto que la política exige rechazar. Es una propuesta pendiente de integración. (S01, S02)
+La política contiene las reglas RG-01 a RG-10 y las políticas específicas P01 a P10. Estas reglas son distintas de las reglas AUD del caso de auditoría. El caso de negocio contiene AUD-01 a AUD-21. AUD-21, integrada con [el PR #153](https://github.com/aleexng1/agentic-ia-grupo-05/pull/153), cubre, entre otros casos, observar un gasto que la política exige rechazar. (S01, S02)
 
 | Regla | Tratamiento normativo resumido |
 |---|---|
@@ -123,7 +132,7 @@ El validador y el piso de reglas limitan una propuesta más permisiva. `validar_
 - **Herramientas autorizadas:** la lista del principal incluye `buscar_politica`, `validar_gasto`, `consultar_fondo`, `emitir_veredicto` y `delegar_verificador`. En el ReAct, si un paso pide una acción no permitida, se bloquean las llamadas del paso y se marca `bloqueado`. La lista no convierte a Tesorería en una herramienta libre del ReAct: su delegación pertenece al flujo específico de reposición. (S03, S09, S25)
 - **Datos no confiables:** los prompts distinguen instrucciones del sistema y contenido del gasto/evidencia. El grafo conserva el gasto original y comprueba alteraciones de los argumentos. Estos controles no son una garantía de inmunidad frente a toda manipulación. (S03, S19)
 - **Integridad de evidencia:** RAG contrasta fuente, política y texto; GraphRAG contrasta el recorrido con el catálogo. (S15, S17)
-- **Parada y errores:** hay límites de pasos y tiempo, respuestas de error y respaldo. `MAX_PASOS_REACT` es configurable; el valor por defecto del código es 10. El tope global documentado y codificado por defecto es 90 segundos. No se verifica aquí que todos los servicios desplegados tengan esos valores. (S03, S14, S26)
+- **Parada y errores:** hay límites de pasos y tiempo, respuestas de error y respaldo. `MAX_PASOS_REACT` es configurable: vale 6 en Heroku (leído por Sebastián el 22-12-2026) y 10 por defecto en el código. El tope global documentado y codificado por defecto es 90 segundos. No se verificó el valor del tope global en los servicios desplegados. (S03, S14, S26)
 
 ## 8. Intervención humana y límites pendientes
 
@@ -232,7 +241,7 @@ La corrida se hizo sin cargar `.env` ni heredar credenciales del proyecto. Las p
 
 ## Referencias verificables
 
-Las referencias S01-S28 pertenecen a tarea-final-c3/ en el commit d78422fd2fc5ccfb60519a7f708ce1a0452501e8. S29 y S30 apuntan a commits fijos de los PR #151 y #152, respectivamente, con evidencia reportada sobre esa versión. Los enlaces no presuponen que los PR se hayan fusionado ni que el estado del despliegue se mantenga.
+Las referencias S01-S28 pertenecen a tarea-final-c3/ en el commit d78422fd2fc5ccfb60519a7f708ce1a0452501e8; S01 incluye además AUD-21, agregada después con el PR #153. S29 y S30 apuntan a commits fijos de los PR #151 y #152, respectivamente, con evidencia reportada sobre esa versión. Los enlaces no presuponen que los PR se hayan fusionado ni que el estado del despliegue se mantenga.
 
 - **S01:** [Caso de negocio y reglas AUD](caso_de_negocio.md).
 - **S02:** [Política ficticia POL-RG-01](../datos/politica_ficticia.md), RG-01 a RG-10 y políticas específicas.
