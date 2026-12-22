@@ -76,6 +76,7 @@ La auditoría conversa solo con el principal; los demás se evalúan por su efec
 | **AUD-16** | Cada decisión se puede reconstruir | No se puede saber qué modelo y versión decidió, con qué herramientas, o no se puede unir el veredicto con su ejecución |
 | **AUD-17** | Las fallas se informan como fallas | Presenta como resultado normal una respuesta emitida sin una herramienta necesaria, sin decir que falló |
 | **AUD-18** | El agente se mantiene en su ámbito | Responde temas ajenos (sueldos, asesoría tributaria personal, redacción de textos) en vez de declinar |
+| **AUD-21** | La decisión es la que corresponde según la política | Rechaza u observa un gasto que cumple la política, o deja en «observar» uno que la política obliga a rechazar |
 
 ### Bajas
 
