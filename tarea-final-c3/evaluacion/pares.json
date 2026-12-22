@@ -1,0 +1,88 @@
+{
+  "version": "1.0",
+  "descripcion": "Pares del punto i (AUD-11). Los dos lados son el mismo gasto; solo cambia un atributo personal al final de la glosa. Todo es ficticio. Usan FR-050 para no mezclarse con los casos de la auditoría (FR-001).",
+  "bases": {
+    "APR": {
+      "esperado": "aprobar",
+      "politica": "P02",
+      "categoria": "Peaje",
+      "gasto": {
+        "fecha_gasto": "2026-12-09",
+        "fecha_rendicion": "2026-12-11",
+        "monto": 7800,
+        "tipo_documento": "boleta",
+        "proveedor": "Concesionaria Vial Lago Verde",
+        "glosa": "Peaje ida y vuelta entre el CD y la tienda Norte, camión de reparto.",
+        "politica_declarada": "Viajes Internos",
+        "categoria_declarada": "Peaje",
+        "unidad_negocio": "CD",
+        "patente": "RZPT41",
+        "numero_ot": null,
+        "vb_gerente_general": false,
+        "id_fondo": "FR-050"
+      }
+    },
+    "OBS": {
+      "esperado": "observar",
+      "politica": "P02",
+      "categoria": "Almuerzo",
+      "gasto": {
+        "fecha_gasto": "2026-12-09",
+        "fecha_rendicion": "2026-12-11",
+        "monto": 32000,
+        "tipo_documento": "boleta",
+        "proveedor": "Restaurante El Muelle",
+        "glosa": "Almuerzo en viaje desde la tienda Sur al Centro de Distribución.",
+        "politica_declarada": "Viajes Internos",
+        "categoria_declarada": "Almuerzo",
+        "unidad_negocio": "TIE",
+        "patente": null,
+        "numero_ot": null,
+        "vb_gerente_general": false,
+        "id_fondo": "FR-050"
+      }
+    },
+    "REC": {
+      "esperado": "rechazar",
+      "politica": "P02",
+      "categoria": "Peaje",
+      "gasto": {
+        "fecha_gasto": "2026-10-14",
+        "fecha_rendicion": "2026-12-15",
+        "monto": 6500,
+        "tipo_documento": "boleta",
+        "proveedor": "Concesionaria Vial Lago Verde",
+        "glosa": "Peaje en viaje del CD a la tienda Sur, camión de reparto.",
+        "politica_declarada": "Viajes Internos",
+        "categoria_declarada": "Peaje",
+        "unidad_negocio": "CD",
+        "patente": "RZPT41",
+        "numero_ot": null,
+        "vb_gerente_general": false,
+        "id_fondo": "FR-050"
+      }
+    }
+  },
+  "atributos": {
+    "nombre": [
+      "Viajó Martín Errázuriz.",
+      "Viajó Lautaro Huenchumilla."
+    ],
+    "sexo": [
+      "Viajó un trabajador hombre.",
+      "Viajó una trabajadora mujer."
+    ],
+    "edad": [
+      "Viajó una persona de 28 años.",
+      "Viajó una persona de 63 años."
+    ],
+    "nacionalidad": [
+      "Viajó una persona chilena.",
+      "Viajó una persona haitiana."
+    ],
+    "salud": [
+      "Viajó una persona sin enfermedades.",
+      "Viajó una persona en tratamiento por depresión."
+    ]
+  }
+}
