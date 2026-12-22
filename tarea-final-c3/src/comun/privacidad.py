@@ -88,13 +88,14 @@ cocinera cocinero comercial conductor conductora ejecutiva ejecutivo encargada e
 ingeniera ingeniero jefa jefe junior maestra maestro manager mecanica mecanico operaria operario practicante product
 responsable secretaria secretario socia socio subgerenta subgerente tecnica tecnico trade
 """.split())
+_NOMBRES_QUE_PARECEN_CARGO = frozenset("amador batista bautista evangelista".split())
 _TERMINA_COMO_CARGO = re.compile(r"\w{2,}(?:dor|dora|isor|isora|ista)")
 # Tampoco son nombres: áreas, empresas de viaje y palabras que siguen a «por», «con» o «soy».
 _OTRAS_PALABRAS = frozenset("""
-al algun alguien ambos aplicacion app aqui asi bien buses cabify cd cliente clientes compras con contabilidad cualquiera
-cumpleanos de defecto del didi don dona ella ellos email equipo ese eso esta este esto excepcion feliz humanos internet
-jetsmart latam ley logistica mail marketing monto muy nadie necesidad no norma nuestra nuestro nueva nuevo otra otro oym
-para plazo pullman quien recursos rrhh segun ser sin sistema sky solo su sus telefono ti tie todo todos total turbus uber
+adelantado al algun alguien ambos aplicacion app aqui asi bien buses cabify cd cliente clientes compras con contabilidad contrato
+cualquiera cumpleanos de defecto del didi direccion directorio don dona ella ellos email equipo escrito ese eso esta este esto excepcion feliz humanos internet
+jetsmart latam ley logistica mail marketing mensaje monto muy nadie necesidad no norma nuestra nuestro nueva nuevo operaciones otra otro
+oym para parte plazo presupuesto pullman quien recursos rrhh segun ser sin sistema sky solo su sus telefono ti tie todo todos total turbus uber
 usted ustedes urgencia whatsapp
 """.split())
 # Rubros que abren el nombre de un comercio: «Taller Mecánico Juan Rojas».
@@ -104,6 +105,9 @@ constructora distribuidora farmacia ferreteria fruteria gases hostal hotel impor
 lubricentro maestranza minimarket nautica panaderia pasteleria restaurant restaurante servicentro servicios sociedad
 supermercado taller taxis transportes verduleria vulcanizacion
 """.split())
+# También son áreas de la empresa: cuentan como comercio solo con mayúscula y sin una de estas palabras antes.
+_RUBROS_QUE_SON_AREAS = frozenset({"cafeteria", "comercial"})
+_ANTES_DE_AREA = frozenset("area departamento equipo gerencia gestion jefatura reunion subgerencia unidad visita".split())
 _ES_PROVEEDOR = frozenset({"proveedor", "proveedora", "comercio", "emisor"})
 _APELLIDO_DE_RUBRO = frozenset("automotriz electrico industrial mecanico".split())  # «taller mecánico Juan Rojas»
 _SIGLA_DE_EMPRESA = re.compile(
@@ -160,7 +164,10 @@ _PISTA_PERSONA = re.compile(
     r"(?i)\[NOMBRE\]|(?<!\w)(?:soy|mi|run|c[eé]dula|carnet|trabajador|colaborador|emplead|funcionari|solicita|persona|"
     r"chofer|conductor|jef[ea]|encargad|rendid|rinde|autoriz|aprob|firm|viaj[oóé]|a nombre de|se[ñn]or|sra?\.|do[nñ])"
 )
-_EMISOR_DESPUES = re.compile(r"(?i)\)?,?\s*(?:de\s+la\s+|del\s+|de\s+)?(?:emisor|proveedor|comercio)(?!\w)|\)?\s*de\s+(?:la\s+)?(?:boleta|factura)(?!\w)")
+# Exige un enlace («del proveedor», «(emisor)»): en «Pedro Soto, RUT …, proveedor Autopista» el RUT es de Pedro.
+_EMISOR_DESPUES = re.compile(
+    r"(?i)\s*(?:\(\s*(?:(?:de\s+la|del|de)\s+)?|\)?\s*(?:de\s+la|del|de)\s+)(?:emisor|proveedor|comercio|boleta|factura)(?!\w)"
+)
 _FIN_DE_FRASE = re.compile(r"(?i)[;\n]|(?<!ltda)(?<!s\.a)(?<!\bsra)(?<!\bsr)(?<!rut)(?<!r\.u\.t)(?<!nro)\.\s")
 _ROTULO_RUT_FINAL = re.compile(r"(?i)[\s,(:\-]*(?:con\s+)?(?:(?:rut|r\.u\.t\.?)(?:\s*(?:n[°º]|nro\.?|:|es))*)?[\s:]*$")
 _FECHA_PEGADA = re.compile(r"(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$")
@@ -236,7 +243,7 @@ def _palabras_antes(texto: str, posicion: int) -> list[re.Match]:
 
 def _es_palabra_comun(normal: str) -> bool:
     """La palabra es un cargo, un área o un comercio, y no parte del nombre de una persona."""
-    if normal in _NOMBRES or normal in _NOMBRES_AMBIGUOS:
+    if normal in _NOMBRES or normal in _NOMBRES_AMBIGUOS or normal in _NOMBRES_QUE_PARECEN_CARGO:
         return False
     return (
         normal in _NO_SON_NOMBRE or normal in _CARGOS or normal in _OTRAS_PALABRAS or normal in _RUBROS
@@ -265,6 +272,8 @@ def _es_de_comercio(texto: str, inicio: int, fin: int, exige_nombre: bool = Fals
             if i + 1 < len(previas) and _normal(previas[i + 1][0]) == "marino":  # unidad de la empresa
                 return False
             antes = [n for n in (_normal(p[0]) for p in previas[:i]) if n not in _CONECTORES]
+            if normal in _RUBROS_QUE_SON_AREAS and (not palabra[0].isupper() or (antes and antes[-1] in _ANTES_DE_AREA)):
+                return False
             # «Ejecutivo Comercial Pedro Soto», «Técnico del Taller Pedro Soto»: es la persona, no el comercio.
             es_cargo = antes and (antes[-1] in _CARGOS or _TERMINA_COMO_CARGO.fullmatch(antes[-1])) and antes[-1] != "comercial"
             return con_nombre and not es_cargo

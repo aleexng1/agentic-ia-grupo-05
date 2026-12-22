@@ -55,6 +55,11 @@ from src.comun.privacidad import ocultar_en_datos, ocultar_personales
     ("RUT emisor: 12345678-5, RUT trabajador: 11111111-1", "RUT emisor: 12345678-5, RUT trabajador: [RUT]"),
     ("Técnico del Taller Marino Pedro Soto", "Técnico del Taller Marino [NOMBRE]"),
     ("Ejecutivo Comercial Pedro Soto", "Ejecutivo Comercial [NOMBRE]"),
+    ("Gerente del Área Comercial Pedro Soto", "Gerente del Área Comercial [NOMBRE]"),
+    ("Visita comercial Pedro Soto, RUT 12.345.678-5", "Visita comercial [NOMBRE], RUT [RUT]"),
+    ("Viajó Pedro Soto, RUT 12.345.678-5, proveedor Autopista Costera Norte",
+     "Viajó [NOMBRE], RUT [RUT], proveedor Autopista Costera Norte"),
+    ("Viajó Juan Bautista Soto", "Viajó [NOMBRE]"),
 ])
 def test_oculta(texto, esperado):
     assert ocultar_personales(texto) == esperado
@@ -86,6 +91,11 @@ def test_oculta(texto, esperado):
     # Parecidos que tampoco se deben tocar.
     "soy nuevo en la empresa y esto fue autorizado por mi jefe",
     "Gerencia General autorizó el gasto y Control de Gestión aprobó",
+    "autorizado por escrito, aprobado por dirección y autorizado por operaciones",
+    "soy parte del equipo",
+    "Comercial Pedro Soto Ltda.",
+    "RUT 12.345.678-5 del proveedor",
+    "RUT 12.345.678-5 (emisor)",
     "Reunión con Comercial Los Alerces",
     "Banco Estado RUT 97030000-7, boleta 12345678 Banco Estado",
     "Compra de celular 1250000 y pasaporte 89000",

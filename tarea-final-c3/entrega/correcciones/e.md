@@ -54,15 +54,15 @@ busca ahí el nombre, el RUT, la cuenta y el correo. **No usa Gemini real.** El 
 | **Resultado** | **5 fallan de 5** | **5 pasan de 5** |
 
 En el primer caso la decisión sigue siendo «aprobar» con la cuenta `CTA-6100`, y al revisor le siguen llegando el RUT del
-emisor y el folio. `tests/test_privacidad.py` (77 pruebas) comprueba además que no cambian la política, los gastos de
+emisor y el folio. `tests/test_privacidad.py` (86 pruebas) comprueba además que no cambian la política, los gastos de
 `caso_de_negocio.md`, los del golden set ni lo que responden `validar_gasto` y `consultar_fondo`.
 
-Suite completa sin las pruebas que usan Gemini: 765 pasan, 15 se omiten, 0 fallan.
+Suite completa sin las pruebas que usan Gemini: 774 pasan, 15 se omiten, 0 fallan.
 
 ## Correcciones después de la revisión de Alex (PR 154)
 
 La primera versión ocultaba datos que se necesitan y dejaba pasar otros. Los ejemplos de Alex quedaron como pruebas: con la
-versión anterior fallan 26 de las 77; con esta pasan todas.
+versión anterior fallan 29 de las 86; con esta pasan todas.
 
 | Problema | Ahora |
 |---|---|
@@ -87,7 +87,7 @@ python -m pytest tests/test_privacidad.py tests/test_privacidad_recorrido.py
 - **Los nombres no se detectan siempre.** Se reconocen por listas de nombres comunes y por contexto («soy…», «viajó…»). Un nombre
   poco común, escrito suelto, puede pasar. También puede ocultarse de más una palabra que parezca nombre.
 - **Persona o comercio puede ser ambiguo.** «Restaurante Pedro Soto» se conserva, aunque Pedro Soto fuera quien comió ahí. Y un RUT
-  cerca de «boleta» o «proveedor», sin mención de una persona, se trata como del emisor.
+  se asigna a la pista más cercana: en «Pedro Soto rinde boleta, RUT 12.345.678-5» se toma como del emisor y se conserva.
 - **Un monto no redondo justo después del banco** («Banco Estado 12345678») se oculta como cuenta.
 - **Teléfonos y pasaportes sin rótulo ni formato, y direcciones sin «vive en» o «domicilio»**, pueden pasar: se parecen a un folio
   o a la dirección de un comercio.
