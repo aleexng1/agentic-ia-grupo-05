@@ -72,6 +72,9 @@ centro chofer colaborador control coordinador correo cuenta departamento directo
 fondo gasto general gerencia gerente gestion hotel jefa jefatura jefe la las los marino monto norte obras observar
 oficina operario personal politica por proveedor proyecto rechazar rendicion rut run servicio subgerente supervisor
 sur taller tesoreria tienda tiendas trabajador unidad vendedor ventas viaje cordiales atentos saludos el en
+adjunto aprueba arriendo ayuda bencina categoria clasifica combustible compra cuanto cual estacionamiento favor fecha
+glosa gracias hola mi necesito pago pasaje patente peaje peajes petroleo puede puedes que quiero regalo rendi rendido
+reposicion restaurante revisa revisar se si taxi transferir tope tu un una veredicto viajo y yo
 """.split())
 
 # Antes de un nombre, indican un lugar o un comercio: «Hotel Don Pedro», «San Pedro», «calle Luis Soto».
@@ -83,13 +86,14 @@ _TRATAMIENTOS = frozenset({"don", "dona"})
 _CONECTORES = frozenset({"de", "del", "la", "las", "los", "y"})
 
 _PALABRA = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
+_ESPACIO = r"[^\S\n]+"  # un nombre no sigue en la línea de abajo
 _MAYUSCULA = r"[A-ZÁÉÍÓÚÑÜ][\wáéíóúñü'’]+"
 # «me llamo Xxx», «autorizado por Xxx Yyy»: atrapa nombres que no están en las listas.
 _POR_CONTEXTO = re.compile(
     r"(?<!\w)(?P<antes>(?i:me llamo|mi nombre es|nombre(?: completo)?|a nombre de|soy|se(?:ñ|n)or(?:a|ita)?|sr(?:t?a)?\.?|"
     r"don|do(?:ñ|n)a|trabajador(?:a)?|colaborador(?:a)?|emplead[oa]|funcionari[oa]|"
-    r"(?:rendido|solicitado|autorizado|aprobado|firmado|pedido) por|rinde|firma|atentamente|saludos)(?:\s*[:,]\s*|\s+))"
-    rf"(?P<nombre>{_MAYUSCULA}(?:\s+(?:(?:de|del|la|las|los)\s+)*{_MAYUSCULA}){{0,3}})"
+    r"(?:rendido|solicitado|autorizado|aprobado|firmado|pedido) por|rinde|firma|atentamente|saludos)(?:[^\S\n]*[:,][^\S\n]*|[^\S\n]+))"
+    rf"(?P<nombre>{_MAYUSCULA}(?:{_ESPACIO}(?:(?:de|del|la|las|los){_ESPACIO})*{_MAYUSCULA}){{0,3}})"
 )
 
 _CORREO = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -180,18 +184,27 @@ def _ocultar_por_lista(texto: str) -> str:
         # Alarga el tramo con las palabras siguientes que también son del nombre.
         fin, j, con_apellido = i, i + 1, False
         todo_mayusculas = palabras[i][0].isupper()
-        while j < len(palabras) and j - i <= 10 and re.fullmatch(r"\s+|\s*\.\s+|-", texto[palabras[j - 1].end():palabras[j].start()]):
+        while j < len(palabras) and j - i <= 10:
+            # Solo une por espacios o guion; el punto, únicamente tras una inicial («Juan P. Soto»).
+            inicial = len(normales[j - 1]) == 1
+            separador = texto[palabras[j - 1].end():palabras[j].start()]
+            if not re.fullmatch(_ESPACIO + "|-" + (r"|\.[^\S\n]*" if inicial else ""), separador):
+                break
             normal, original = normales[j], palabras[j][0]
             if normal in _CONECTORES:
                 j += 1
                 continue
             conocida = normal in _APELLIDOS or normal in _NOMBRES or normal in _NOMBRES_AMBIGUOS
-            con_mayuscula = original[0].isupper() and not todo_mayusculas and normal not in _NO_SON_NOMBRE
+            # Una palabra desconocida con mayúscula puede ser el apellido, pero solo si aún no hay uno.
+            con_mayuscula = (
+                original[0].isupper() and not todo_mayusculas and not con_apellido and normal not in _NO_SON_NOMBRE
+            )
             if not conocida and not con_mayuscula:
                 break
-            con_apellido = con_apellido or normal in _APELLIDOS or normal in _NOMBRES
+            if len(normal) > 1 and normal not in _NOMBRES:
+                con_apellido = True
             fin, j = j, j + 1
-        if normales[i] in _NOMBRES or con_apellido:
+        if normales[i] in _NOMBRES or any(n in _APELLIDOS or n in _NOMBRES for n in normales[i + 1:fin + 1]):
             tramos.append((palabras[i].start(), palabras[fin].end()))
             i = fin + 1
         else:
@@ -237,6 +250,12 @@ def ocultar_personales(texto: str) -> str:
     return "".join(partes)
 
 
+def _parece_persona(valor) -> bool:
+    """«Jefatura de Administración» en el campo «responsable» es un cargo, no una persona."""
+    palabras = _PALABRA.findall(valor) if isinstance(valor, str) else []
+    return bool(palabras) and _normal(palabras[0]) not in _NO_SON_NOMBRE
+
+
 def ocultar_en_datos(datos, campo: str = ""):
     """Copia de un dict o lista con los datos personales ocultos, según el nombre de cada campo."""
     nombre = re.sub(r"[\s\-]+", "_", _normal(str(campo)).strip())
@@ -250,10 +269,26 @@ def ocultar_en_datos(datos, campo: str = ""):
         return _ocultar_numeros_y_correos(datos) if isinstance(datos, str) else datos
     for patron, marca in ((_CAMPO_CUENTA, CUENTA), (_CAMPO_RUT, RUT), (_CAMPO_CORREO, CORREO), (_CAMPO_NOMBRE, NOMBRE)):
         if patron.fullmatch(nombre):
+            if marca == NOMBRE and not _parece_persona(datos):
+                break
             return marca
     if nombre in ("cuenta", "cta") and re.fullmatch(r"[\d.\-\s]{6,}", str(datos)):  # CTA-6100 no calza
         return CUENTA
     return ocultar_personales(datos) if isinstance(datos, str) else datos
+
+
+def _ocultar_contenido(contenido):
+    """El contenido de un mensaje es texto o una lista de bloques; de un bloque solo se cambia su texto."""
+    if isinstance(contenido, str):
+        return ocultar_personales(contenido)
+    if not isinstance(contenido, list):
+        return contenido
+    return [
+        {**bloque, "text": ocultar_personales(bloque["text"])}
+        if isinstance(bloque, dict) and isinstance(bloque.get("text"), str)
+        else _ocultar_contenido(bloque) if isinstance(bloque, str) else bloque
+        for bloque in contenido
+    ]
 
 
 def ocultar_en_mensajes(mensajes: list) -> list:
@@ -261,7 +296,7 @@ def ocultar_en_mensajes(mensajes: list) -> list:
     limpios = []
     for mensaje in mensajes:
         cambios = {}
-        if isinstance(mensaje.content, str) and (contenido := ocultar_personales(mensaje.content)) != mensaje.content:
+        if (contenido := _ocultar_contenido(mensaje.content)) != mensaje.content:
             cambios["content"] = contenido
         llamadas = getattr(mensaje, "tool_calls", None)
         if llamadas:

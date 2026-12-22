@@ -18,6 +18,14 @@ from src.comun.privacidad import ocultar_en_datos, ocultar_personales
     ("Almuerzo con el Sr. Zúñiga", "Almuerzo con el Sr. [NOMBRE]"),
     ("Reunión con Ana Torres Centro de Distribución", "Reunión con [NOMBRE] Centro de Distribución"),
     ("Santiago Rojas viaja a Santiago", "[NOMBRE] viaja a Santiago"),
+    # No se come lo que viene después del nombre.
+    ("Viajé con Pedro Soto. Peaje ida y vuelta", "Viajé con [NOMBRE]. Peaje ida y vuelta"),
+    ("Soy Pedro Soto. Revisa este gasto", "Soy [NOMBRE]. Revisa este gasto"),
+    ("Pedro Soto\nCategoría: Peaje", "[NOMBRE]\nCategoría: Peaje"),
+    ("Soy Katiuska\nCategoría: Peaje", "Soy [NOMBRE]\nCategoría: Peaje"),
+    ("Pedro Soto Peaje a Temuco", "[NOMBRE] Peaje a Temuco"),
+    ("Pedro Revisa esto", "[NOMBRE] Revisa esto"),
+    ("Viajó Juan P. Soto Rojas", "Viajó [NOMBRE]"),
     ("mi run es 9876543-2", "mi run es [RUT]"),
     ("RUT 123456785 del trabajador", "RUT [RUT] del trabajador"),
     ("cuenta corriente 001-23456-78", "cuenta corriente [CUENTA]"),
@@ -56,6 +64,27 @@ def test_un_gasto_se_revisa_campo_por_campo():
     assert cambiados == {"glosa": "Compra de [NOMBRE]", "nombre_trabajador": "[NOMBRE]", "rut_trabajador": "[RUT]", "cuenta_bancaria": "[CUENTA]"}
     texto = ocultar_personales("Revisa: " + json.dumps(gasto, ensure_ascii=False))
     assert json.loads(texto.removeprefix("Revisa: ")) == oculto
+
+
+def test_no_cambia_lo_que_responden_las_herramientas():
+    """El revisor recibe estos resultados: ocultar algo aquí podría cambiar el veredicto."""
+    from src.mcp_fondos import servidor
+    from src.principal.herramientas.validar_gasto import validar_gasto
+
+    fondo = servidor.consultar_fondo("FR-001")
+    assert ocultar_en_datos(fondo) == fondo  # «responsable» es un cargo
+    assert ocultar_en_datos({"responsable": "Pedro Soto"}) == {"responsable": "[NOMBRE]"}
+    casos = json.loads((CARPETA_PROYECTO / "evaluacion" / "golden_set_c1.json").read_text(encoding="utf-8"))["casos"]
+    revisados = 0
+    for turno in (t for caso in casos for t in caso["turnos"] if t.get("gasto")):
+        esperado = turno["esperado"]
+        if esperado.get("politica") and esperado.get("categoria"):
+            resultado = validar_gasto.invoke(
+                {"gasto": turno["gasto"], "politica": esperado["politica"], "categoria": esperado["categoria"]}
+            )
+            assert ocultar_en_datos(resultado) == resultado
+            revisados += 1
+    assert revisados >= 20
 
 
 def test_un_json_mal_escrito_tambien_se_oculta():

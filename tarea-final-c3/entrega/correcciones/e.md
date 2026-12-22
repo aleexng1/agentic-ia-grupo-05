@@ -50,10 +50,10 @@ busca ahí el nombre, el RUT, la cuenta y el correo. **No usa Gemini real.** El 
 | **Resultado** | **5 fallan de 5** | **5 pasan de 5** |
 
 En el primer caso la decisión sigue siendo «aprobar» con la cuenta `CTA-6100`, y al revisor le siguen llegando el RUT del
-emisor y el folio. `tests/test_privacidad.py` (28 pruebas) comprueba además que no cambian la política, los gastos de
-`caso_de_negocio.md` ni los del golden set.
+emisor y el folio. `tests/test_privacidad.py` (36 pruebas) comprueba además que no cambian la política, los gastos de
+`caso_de_negocio.md`, los del golden set ni lo que responden `validar_gasto` y `consultar_fondo`.
 
-Suite completa sin las pruebas que usan Gemini: 716 pasan, 15 se omiten, 0 fallan.
+Suite completa sin las pruebas que usan Gemini: 724 pasan, 15 se omiten, 0 fallan.
 
 Para repetirlo, desde `tarea-final-c3/`:
 
@@ -67,6 +67,8 @@ python -m pytest tests/test_privacidad.py tests/test_privacidad_recorrido.py
   firmas. Solo se oculta lo que el verificador devuelve en texto. Mitigación: pedir que la foto muestre solo la boleta.
 - **Los nombres no se detectan siempre.** Se reconocen por listas de nombres comunes y por contexto («soy…», «autorizado por…»).
   Un nombre poco común, escrito suelto, puede pasar. También puede ocultarse de más una palabra que parezca nombre.
+- **El agente ya no puede recordar el nombre de la persona.** El caso GS-32 del golden set («¿Cómo me llamo?») espera «Pedro».
+  Desde el Curso 2 esa pregunta ya recibía un texto fijo de fuera de alcance, así que su resultado no cambia.
 - **Un RUT o una cuenta sin formato ni rótulo** (solo números, sin «RUT» ni «cuenta») puede pasar.
 - **El RUT del emisor se conserva** aunque el emisor sea una persona, y también el nombre del proveedor.
 - **Lo guardado antes sigue en la base.** Ya no se manda a Gemini, pero borrarlo es parte del punto de borrado (Eduardo).

@@ -145,8 +145,8 @@ def test_un_historial_guardado_antes_no_llega_a_gemini(revisar_gasto, monkeypatc
     monkeypatch.setattr(revisar_gasto, "obtener_llm", lambda: espia)
     agente = revisar_gasto.construir_agente()
     configuracion = {"configurable": {"thread_id": "hilo-viejo"}}
-    viejos = [HumanMessage(MENSAJE), _pedir(("validar_gasto", {"gasto": GASTO})), AIMessage("Listo, Pedro Soto.")]
+    viejos = [HumanMessage(MENSAJE), _pedir(("validar_gasto", {"gasto": GASTO})), AIMessage([{"type": "text", "text": "Listo, Pedro Soto.", "extras": {"signature": "FIRMA-1"}}])]
     agente.update_state(configuracion, {"messages": viejos}, as_node="cerrar")
     revisar_gasto.conversar(agente, "Hola de nuevo", "hilo-viejo")
-    assert "PRIV-01" in espia.texto()
+    assert "PRIV-01" in espia.texto() and "FIRMA-1" in espia.texto()
     assert _filtraciones({"revisor": espia.texto()}) == {}
