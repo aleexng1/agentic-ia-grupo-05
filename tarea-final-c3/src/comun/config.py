@@ -103,6 +103,7 @@ def registrar_traza(evento: str, datos: dict) -> None:
     if os.getenv("MOSTRAR_TRAZAS", "1").strip() == "0":
         return
     from src.comun.errores import ocultar_secretos  # aquí: errores importa registro, que lee config
+    from src.comun.privacidad import ocultar_en_datos
 
-    detalle = ocultar_secretos(json.dumps(datos, ensure_ascii=False, indent=2, default=str))
+    detalle = ocultar_secretos(json.dumps(ocultar_en_datos(datos), ensure_ascii=False, indent=2, default=str))
     print(f"── [{evento}] ──\n{detalle}")

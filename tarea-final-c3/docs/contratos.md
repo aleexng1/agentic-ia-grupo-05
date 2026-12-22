@@ -356,6 +356,10 @@ n8n **no** reemplaza esta delegación ni la repite: la ampliación n8n A2A es un
   `exigir_accion_permitida` y la ejecución queda `estado_final = "bloqueado"`.
 - El registro de veredictos **no** es una herramienta del LLM (decisión de c1): lo escribe el
   grafo después de que el juez valida.
+- **Datos personales** (Curso 3, punto e): `grafo.ejecutar` oculta nombres, RUT de personas, cuentas
+  bancarias y correos del texto y del gasto **antes** del router (`src/comun/privacidad.py`). Los
+  flujos, la memoria y los logs reciben `[NOMBRE]`, `[RUT]`, `[CUENTA]` y `[CORREO]`. No se ocultan
+  `rut_emisor`, `folio`, `proveedor` ni las cuentas `CTA-…`. La foto de la boleta va sin ocultar.
 
 ---
 
