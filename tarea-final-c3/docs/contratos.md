@@ -361,6 +361,11 @@ n8n **no** reemplaza esta delegación ni la repite: la ampliación n8n A2A es un
   `exigir_accion_permitida` y la ejecución queda `estado_final = "bloqueado"`.
 - El registro de veredictos **no** es una herramienta del LLM (decisión de c1): lo escribe el
   grafo después de que el juez valida.
+- **Datos personales** (Curso 3, punto e): `grafo.ejecutar` oculta nombres, RUT de personas, cuentas
+  bancarias, correos, teléfonos, pasaportes y domicilios del texto y del gasto **antes** del router
+  (`src/comun/privacidad.py`). Los flujos, la memoria y los logs reciben `[NOMBRE]`, `[RUT]`,
+  `[CUENTA]`, `[CORREO]`, `[TELEFONO]`, `[PASAPORTE]` y `[DIRECCION]`. No se ocultan `rut_emisor`,
+  `folio`, `proveedor` ni las cuentas `CTA-…`, tampoco si el RUT del emisor o el folio van en texto libre. La foto de la boleta va sin ocultar.
 
 ---
 
@@ -533,7 +538,8 @@ Nombres, para qué sirven y valores de ejemplo: ver `.env.example`. Las lee `src
   - `NIVEL_RAZONAMIENTO`, para el router y el verificador;
   - `TIMEOUT_ROUTER_SEG`, el tiempo máximo por llamada del router a Gemini (10 s por defecto, §1);
   - `TIEMPO_MAX_EJECUCION_SEG` y `MAX_EJECUCIONES_SIMULTANEAS`, para `/chat` (§2);
-  - `NEO4J_DATABASE`, el nombre de la base en Aura.
+  - `NEO4J_DATABASE`, el nombre de la base en Aura;
+  - `AGENTE_PAUSADO`, para pausar el agente (§14).
 - Las variables `*_REMOTO` y `REMOTO_*` de `.env.example` no las lee el código de las apps: son para
   probar contra Heroku.
 - Ampliación n8n (§12), solo en el principal:
@@ -643,3 +649,22 @@ solicitud. `/chat` (§2) responde 202 y no sirve para eso; esta puerta sí. Cód
 - **Tiempo:** si a los 20 s no terminó, manda un espacio cada 10 s (Heroku corta a los 30 s sin datos) y al
   final el JSON. Una ejecución aceptada responde 200 aunque termine en `error`: el texto y
   `agente.estado_final` lo dicen.
+
+---
+
+## 14. Pausa del agente (Curso 3, punto l): `AGENTE_PAUSADO` (Alex)
+
+Código: `src/comun/pausa.py`, revisado en `grafo.ejecutar` antes del router. Cubre `/chat` (los dos modos) y
+`/v1/chat/completions`. Cómo activarla: `docs/despliegue.md` §5.
+
+- **Activo:** la variable no existe, está vacía o vale `0`, `false`, `no` u `off`. **Cualquier otro valor pausa.**
+- **En pausa:** no se llama a Gemini, al verificador ni a Tesorería; no se lee la memoria, no cambia el fondo
+  y no se registran veredictos. El mensaje dice que no se procesó nada y deriva a Control de Gestión.
+- **Fila en `ejecuciones`:** `ruta = "sin_ruta"`, `estado_final = "error"`, `pasos = 0`.
+
+| Entrada | Respuesta en pausa |
+|---|---|
+| `POST /chat` | 202, y `GET /registro/{id}` da `"estado": "error"`, `"resultado": null` y el mensaje en `detail` |
+| `POST /chat?esperar=true` | 502 con el mensaje en `detail` |
+| `POST /v1/chat/completions` | 200 con el mensaje en `choices[0].message.content` y `agente.estado_final = "error"` |
+| `GET /health`, `GET /registro/{id}`, `GET /` | Siguen igual. La clave se exige igual que siempre |

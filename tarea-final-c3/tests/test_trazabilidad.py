@@ -121,6 +121,12 @@ def test_sin_dato_de_heroku_la_version_queda_vacia(ruta_fija, filas, monkeypatch
     assert filas[0]["version"] is None  # no se inventa
 
 
+def test_en_pausa_tambien_queda_la_version_y_el_canal(cliente, filas, tres_claves, modelos_y_version, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("AGENTE_PAUSADO", "1")
+    cliente.post("/chat?esperar=true", json={"texto": "hola"}, headers={"X-API-Key": "clave-auditor-de-prueba"})
+    assert {c: filas[0][c] for c in TRAZA} == {"modelo": None, "version": "v36", "canal": "auditor"}
+
+
 # --- La base ---------------------------------------------------------------
 
 

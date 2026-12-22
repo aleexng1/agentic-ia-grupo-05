@@ -43,6 +43,9 @@ En Heroku, antes del cambio, la fila `MAN-02` (leída el 21/12/2026, solo lectur
 ninguna de estas cuatro. **Falta la lectura posterior en Heroku:** se hará cuando se guarde la primera auditoría y se
 despliegue.
 
+Después de unir la pausa (punto l) se agregó una prueba más: una ejecución en pausa también guarda versión y canal.
+Con ella son 18.
+
 Para repetirla:
 ```bash
 TEST_DATABASE_URL=<Postgres de prueba, nunca el de Heroku> python -m pytest tests/test_trazabilidad.py
