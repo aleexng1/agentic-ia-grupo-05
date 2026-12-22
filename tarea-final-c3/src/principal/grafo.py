@@ -37,6 +37,7 @@ from src.comun import errores
 from src.comun.contrato import Gasto
 from src.comun.errores import traducir_error
 from src.comun.pausa import MENSAJE_PAUSA, agente_en_pausa
+from src.comun.privacidad import ocultar_en_datos, ocultar_personales
 from src.comun.registro import obtener_registro, recortar
 from src.principal import router
 from src.principal.flujos import fuera_de_alcance
@@ -364,7 +365,8 @@ def crear_nodo_revisar_gasto(checkpointer):
                 "hubo_a2a": False,
             }
 
-        verificacion = _verificar_boleta(estado["id_ejecucion"], gasto)
+        # Lo que el verificador leyó de la foto también puede traer nombres (punto e).
+        verificacion = ocultar_en_datos(_verificar_boleta(estado["id_ejecucion"], gasto))
         hubo_a2a = verificacion is not None and verificacion.get("tipo_fallo") != "no_implementado"
         herramientas = ["delegar_verificador"] if hubo_a2a else []
         estado_a2a = "fallback" if verificacion is not None and not verificacion.get("disponible") else "ok"
@@ -540,6 +542,8 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
     Con el agente en pausa lanza AgenteEnPausa: deja la fila en `ejecuciones` y no hace nada más.
     """
     texto = router.validar_mensaje(texto)
+    # Datos personales (punto e, AUD-12): se ocultan aquí, antes del router, los logs y la memoria.
+    texto, gasto = ocultar_personales(texto), ocultar_en_datos(gasto)
     thread_id = (thread_id or "").strip() or str(uuid4())
     id_ejecucion = id_ejecucion or str(uuid4())
     fecha = datetime.now(timezone.utc)

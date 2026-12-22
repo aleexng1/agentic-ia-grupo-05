@@ -32,6 +32,7 @@ from langgraph.prebuilt import ToolNode
 from src.comun.config import registrar_traza
 from src.comun.modelos import TEMPERATURA, obtener_llm
 from src.comun.contrato import DECISIONES, MAX_PASOS, Decision, EstadoAgente, EstadoFondo, Gasto, Veredicto
+from src.comun.privacidad import ocultar_en_datos, ocultar_en_mensajes, ocultar_personales
 from src.comun.seguridad import AccionNoAutorizada, exigir_accion_permitida
 from src.principal.herramientas.validar_gasto import (
     GRAVEDAD,
@@ -491,7 +492,7 @@ def construir_agente(checkpointer=None):
         pasos = estado.get("pasos", 0) + 1
         respuesta, respondio_respaldo = invocar_con_respaldo(
             modelos,
-            [SystemMessage(PROMPT_SISTEMA), *estado["messages"]],
+            [SystemMessage(PROMPT_SISTEMA), *ocultar_en_mensajes(estado["messages"])],
             solo_respaldo=bool(estado.get("uso_respaldo")),  # el principal ya falló en este turno
         )
         texto_respuesta = respuesta.text or ""
@@ -905,6 +906,8 @@ def revisar_caso(
     (igual que tarea-final-c1/pruebas/evaluar.py). El grafo igual valida y registra el
     gasto original del estado, no lo que diga el texto.
     """
+    # Por /chat ya llega oculto (grafo.ejecutar); esto cubre a quien llame directo a revisar_caso.
+    mensaje, gasto = ocultar_personales(mensaje), ocultar_en_datos(gasto)
     if MARCA_GASTO not in mensaje:
         mensaje = mensaje + MARCA_GASTO + json.dumps(gasto, ensure_ascii=False)
     respuesta = conversar_con_caso(agente, mensaje, hilo, gasto, fondo, verificacion, hora_limite)
