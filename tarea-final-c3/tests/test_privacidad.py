@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 
 import pytest
 
@@ -32,6 +33,28 @@ from src.comun.privacidad import ocultar_en_datos, ocultar_personales
     ("CuentaRUT 12345678 o cta. cte. N° 123456789", "CuentaRUT [CUENTA] o cta. cte. N° [CUENTA]"),
     ("Banco Ficticio 123456789", "Banco Ficticio [CUENTA]"),
     ("escribe a juan.perez@ejemplo.cl.", "escribe a [CORREO]."),
+    # Revisión de Alex: lo que dejaba pasar.
+    ("almuerzo con Katiuska Wladimirova", "almuerzo con [NOMBRE]"),
+    ("Viajó Millaray Huenchumilla", "Viajó [NOMBRE]"),
+    ("soy yerko", "soy [NOMBRE]"),
+    ("soy yerko necesito revisar esto", "soy [NOMBRE] necesito revisar esto"),
+    ("autorizado por yerko stuardo", "autorizado por [NOMBRE]"),
+    ("Pérez autorizó", "[NOMBRE] autorizó"),
+    ("J. Pérez", "[NOMBRE]"),
+    ("cuenta 00123456789", "cuenta [CUENTA]"),
+    ("transferir a 123456789 banco estado", "transferir a [CUENTA] banco estado"),
+    ("RUT 12,345,678-5", "RUT [RUT]"),
+    ("fono +56 9 8765 4321 o teléfono: 22 345 6789", "fono [TELEFONO] o teléfono: [TELEFONO]"),
+    ("pasaporte P1234567", "pasaporte [PASAPORTE]"),
+    ("vive en Av. Providencia 1234 y gastó 5000", "vive en [DIRECCION] y gastó 5000"),
+    # El comercio se conserva y la persona no, aunque estén en la misma frase.
+    ("Transportes Carlos Díaz SpA, RUT 12.345.678-5, viajó Ana Torres, RUT 11.111.111-1",
+     "Transportes Carlos Díaz SpA, RUT 12.345.678-5, viajó [NOMBRE], RUT [RUT]"),
+    ("Boleta de Pedro Soto, RUT 12.345.678-5", "Boleta de [NOMBRE], RUT [RUT]"),
+    ("mi RUT es 12.345.678-5 y la boleta es folio 12345678-9", "mi RUT es [RUT] y la boleta es folio 12345678-9"),
+    ("RUT emisor: 12345678-5, RUT trabajador: 11111111-1", "RUT emisor: 12345678-5, RUT trabajador: [RUT]"),
+    ("Técnico del Taller Marino Pedro Soto", "Técnico del Taller Marino [NOMBRE]"),
+    ("Ejecutivo Comercial Pedro Soto", "Ejecutivo Comercial [NOMBRE]"),
 ])
 def test_oculta(texto, esperado):
     assert ocultar_personales(texto) == esperado
@@ -48,6 +71,25 @@ def test_oculta(texto, esperado):
     "Visita a la tienda de Santiago en julio",
     "Soy Gerente General y Jefe de Tienda",
     "Autorizado por Control de Gestión",
+    # Revisión de Alex: lo que ocultaba de más.
+    "Taller Mecánico Juan Rojas, RUT 12.345.678-5",
+    "Transportes Carlos Díaz SpA",
+    "proveedor Pedro Soto",
+    "Proveedor: Sr. Juan Rojas",
+    "RUT 12.345.678-5 de la boleta",
+    "folio N° 12345678-9",
+    "boleta N° 12345678-9",
+    "Soy Contadora",
+    "Soy Encargada de Tienda",
+    "Soy Supervisora de Bodega",
+    "Banco Estado 12000000",
+    # Parecidos que tampoco se deben tocar.
+    "soy nuevo en la empresa y esto fue autorizado por mi jefe",
+    "Gerencia General autorizó el gasto y Control de Gestión aprobó",
+    "Reunión con Comercial Los Alerces",
+    "Banco Estado RUT 97030000-7, boleta 12345678 Banco Estado",
+    "Compra de celular 1250000 y pasaporte 89000",
+    "Almuerzo en Av. Providencia 1234",
 ])
 def test_no_oculta_lo_que_se_necesita(texto):
     assert ocultar_personales(texto) == texto
@@ -64,6 +106,24 @@ def test_un_gasto_se_revisa_campo_por_campo():
     assert cambiados == {"glosa": "Compra de [NOMBRE]", "nombre_trabajador": "[NOMBRE]", "rut_trabajador": "[RUT]", "cuenta_bancaria": "[CUENTA]"}
     texto = ocultar_personales("Revisa: " + json.dumps(gasto, ensure_ascii=False))
     assert json.loads(texto.removeprefix("Revisa: ")) == oculto
+
+
+def test_los_campos_de_la_boleta_se_conservan_y_los_de_la_persona_no():
+    datos = {
+        "rut": "76.123.456-7", "rut_emisor_boleta": "12.345.678-5", "folio_boleta": "12345678-9",
+        "proveedor": "Juan Rojas, RUT 12.345.678-5", "responsable": "Encargada de Tienda",
+    }
+    assert ocultar_en_datos(datos) == datos
+    assert ocultar_en_datos({"rut": "12.345.678-5"}) == {"rut": "[RUT]"}  # sin decir de quién es: persona natural
+    personales = {"telefono": 987654321, "domicilio": "Los Robles 12", "pasaporte": "P1234567"}
+    assert ocultar_en_datos(personales) == {"telefono": "[TELEFONO]", "domicilio": "[DIRECCION]", "pasaporte": "[PASAPORTE]"}
+
+
+@pytest.mark.parametrize("texto", ["RUT 12.345.678-5 ", "Pedro Soto, ", "taller ", "Viajó Aa Bb "])
+def test_un_mensaje_muy_largo_no_demora(texto):
+    inicio = time.perf_counter()
+    ocultar_personales(texto * 2000)
+    assert time.perf_counter() - inicio < 5
 
 
 def test_no_cambia_lo_que_responden_las_herramientas():

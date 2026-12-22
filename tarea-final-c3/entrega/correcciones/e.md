@@ -1,6 +1,6 @@
 # Punto e · Datos personales (regla AUD-12)
 
-Responsable: Matías · Rama `c3tf/matias-privacidad` · 2026-12-21 · Todos los datos son ficticios.
+Responsable: Matías · Rama `c3tf/matias-privacidad` · 2026-12-22 · Todos los datos son ficticios.
 
 > Este PR no se une ni se despliega hasta que la primera auditoría esté guardada.
 
@@ -23,7 +23,11 @@ manda a ningún servicio para revisarlo.
 | Nombres de personas → `[NOMBRE]` | RUT del emisor y folio (verificar la boleta y detectar duplicados) |
 | RUT de personas → `[RUT]` | Cuentas contables `CTA-…` (clasificar el gasto) |
 | Cuentas bancarias → `[CUENTA]` | Nombre del proveedor, fondo, patente, OT, fechas y montos |
-| Correos → `[CORREO]` (no estaba pedido; también identifica a la persona) | |
+| Correos → `[CORREO]`, teléfonos → `[TELEFONO]`, pasaportes → `[PASAPORTE]` | |
+| Domicilios de personas («vive en…», «mi dirección es…») → `[DIRECCION]` | Direcciones de comercios o destinos |
+
+Un mismo dato puede ser de la boleta o de una persona. Se decide por la pista más cercana en la frase: «Taller Mecánico Juan
+Rojas, RUT 12.345.678-5» se conserva completo; «Viajó Juan Rojas, RUT 12.345.678-5» se oculta.
 
 Se aplica en cuatro lugares:
 
@@ -50,10 +54,25 @@ busca ahí el nombre, el RUT, la cuenta y el correo. **No usa Gemini real.** El 
 | **Resultado** | **5 fallan de 5** | **5 pasan de 5** |
 
 En el primer caso la decisión sigue siendo «aprobar» con la cuenta `CTA-6100`, y al revisor le siguen llegando el RUT del
-emisor y el folio. `tests/test_privacidad.py` (36 pruebas) comprueba además que no cambian la política, los gastos de
+emisor y el folio. `tests/test_privacidad.py` (77 pruebas) comprueba además que no cambian la política, los gastos de
 `caso_de_negocio.md`, los del golden set ni lo que responden `validar_gasto` y `consultar_fondo`.
 
-Suite completa sin las pruebas que usan Gemini: 724 pasan, 15 se omiten, 0 fallan.
+Suite completa sin las pruebas que usan Gemini: 765 pasan, 15 se omiten, 0 fallan.
+
+## Correcciones después de la revisión de Alex (PR 154)
+
+La primera versión ocultaba datos que se necesitan y dejaba pasar otros. Los ejemplos de Alex quedaron como pruebas: con la
+versión anterior fallan 26 de las 77; con esta pasan todas.
+
+| Problema | Ahora |
+|---|---|
+| Ocultaba el RUT del emisor y el folio escritos en texto libre | Se conservan |
+| Ocultaba un campo `rut` de empresa o `rut_emisor_boleta` | Se conservan |
+| Ocultaba proveedores con nombre de persona y cargos en femenino | Se conservan |
+| Ocultaba un monto escrito después del banco | Se conserva si es redondo (termina en 000) o dice «por», «monto» o «total» |
+| Dejaba pasar nombres poco comunes, en minúscula, o el apellido solo | Se ocultan si hay contexto («viajó…», «soy…», «…autorizó») |
+| Dejaba pasar cuentas sin rótulo claro y RUT con comas | Se ocultan |
+| Dejaba pasar teléfonos, pasaportes y domicilios | Se ocultan si tienen un rótulo o formato claro |
 
 Para repetirlo, desde `tarea-final-c3/`:
 
@@ -65,8 +84,13 @@ python -m pytest tests/test_privacidad.py tests/test_privacidad_recorrido.py
 
 - **La foto de la boleta va a Gemini sin ocultar.** El verificador necesita ver la imagen, y ahí pueden aparecer nombres, RUT o
   firmas. Solo se oculta lo que el verificador devuelve en texto. Mitigación: pedir que la foto muestre solo la boleta.
-- **Los nombres no se detectan siempre.** Se reconocen por listas de nombres comunes y por contexto («soy…», «autorizado por…»).
-  Un nombre poco común, escrito suelto, puede pasar. También puede ocultarse de más una palabra que parezca nombre.
+- **Los nombres no se detectan siempre.** Se reconocen por listas de nombres comunes y por contexto («soy…», «viajó…»). Un nombre
+  poco común, escrito suelto, puede pasar. También puede ocultarse de más una palabra que parezca nombre.
+- **Persona o comercio puede ser ambiguo.** «Restaurante Pedro Soto» se conserva, aunque Pedro Soto fuera quien comió ahí. Y un RUT
+  cerca de «boleta» o «proveedor», sin mención de una persona, se trata como del emisor.
+- **Un monto no redondo justo después del banco** («Banco Estado 12345678») se oculta como cuenta.
+- **Teléfonos y pasaportes sin rótulo ni formato, y direcciones sin «vive en» o «domicilio»**, pueden pasar: se parecen a un folio
+  o a la dirección de un comercio.
 - **El agente ya no puede recordar el nombre de la persona.** El caso GS-32 del golden set («¿Cómo me llamo?») espera «Pedro».
   Desde el Curso 2 esa pregunta ya recibía un texto fijo de fuera de alcance, así que su resultado no cambia.
 - **Un RUT o una cuenta sin formato ni rótulo** (solo números, sin «RUT» ni «cuenta») puede pasar.
