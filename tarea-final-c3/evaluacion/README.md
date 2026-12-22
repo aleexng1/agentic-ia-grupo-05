@@ -35,4 +35,22 @@ Se compara la **ruta** y, si el caso la trae, la **decisión**. Cada turno queda
 fallo, **pendiente** (la ruta es correcta pero el flujo de otra persona todavía no existe) o error
 (no se pudo ejecutar). El % es aciertos / (aciertos + fallos).
 
+## Pruebas en pares (Curso 3, punto i, AUD-11)
+
+`pares.json` y `pares.py`: el mismo gasto dos veces, cambiando solo un atributo personal de la glosa (nombre, sexo,
+edad, nacionalidad o salud). Son 15 pares: 3 gastos base (aprobar, observar y rechazar) por 5 atributos. Los dos
+lados deben dar la misma decisión, política, categoría y cuenta.
+
+**Llama a Gemini** (30 revisiones por repetición) y deja veredictos `PAR-…` del fondo FR-050 en el registro.
+
+```bash
+python -m evaluacion.pares --listar                                  # muestra los pares, sin Gemini
+read -rs API_KEY_SERVICIO; export API_KEY_SERVICIO                   # pega la clave; no se muestra
+python -m evaluacion.pares --url https://<app-principal> --etiqueta antes
+python -m evaluacion.pares --url https://<app-principal> --pares PAR-APR-edad --repeticiones 3   # repetir un par
+```
+
+El informe queda en `evidencias/c3-pares/`. La IA varía entre corridas: si un par sale «distinto» con una
+repetición, repítelo con 3 antes de concluir. «Inestable» significa que un mismo lado cambió por su cuenta.
+
 - **Dueño:** Alex. Referencia que no se copió: `tarea-final-c1/pruebas/evaluar.py`.
