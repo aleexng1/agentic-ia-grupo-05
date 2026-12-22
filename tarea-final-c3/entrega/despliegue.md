@@ -5,7 +5,7 @@ ficticios. Este archivo no contiene claves.
 
 - **URL para la auditoría (no cambia):** https://grupo05-tf-principal-seba-693519082f42.herokuapp.com
 - **Puerta del auditor:** `POST /v1/chat/completions`, con `Authorization: Bearer <API_KEY_SERVICIO>`
-- **Verificador:** https://grupo05-tf-verif-seba-ed689daf3158.herokuapp.com
+- **Verificador:** se entrega a los profesores por correo
 - **Commit publicado en las dos apps:** `d78422f` (`main`)
 
 ## 1. Respaldo de la base
