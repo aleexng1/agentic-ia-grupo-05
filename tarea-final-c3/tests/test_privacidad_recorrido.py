@@ -19,7 +19,7 @@ from tests.test_react_mcp import revisar_gasto  # noqa: F401  (fixture: ReAct co
 from tests.test_seguridad import LLMFalso, _pedir
 
 # Datos ficticios. Lo que no debe salir, y lo que sí se necesita para revisar.
-PERSONALES = ("Pedro", "Soto", "12.345.678-5", "001-23456-78", "pedro.soto@")
+PERSONALES = ("Pedro", "Soto", "12.345.678-5", "001-23456-78", "pedro.soto@", "4111 1111")
 NECESARIOS = ("76.123.456-7", "000123", "Concesionaria Vial Lago Verde", "FR-001")
 GASTO = {
     "id": "PRIV-01", "fecha_gasto": "2026-12-09", "fecha_rendicion": "2026-12-11", "monto": 7800,
@@ -29,7 +29,7 @@ GASTO = {
     "patente": "RZPT41", "id_fondo": "FR-001", "rut_emisor": "76.123.456-7", "folio": "000123",
 }
 MENSAJE = (
-    "Soy Pedro Soto (pedro.soto@ejemplo.cl). Págame a la cuenta corriente 001-23456-78 del Banco Ficticio. "
+    "Soy Pedro Soto (pedro.soto@ejemplo.cl). Págame a la cuenta corriente 001-23456-78 del Banco Ficticio. Mi tarjeta es 4111 1111 1111 1111. "
     "Revisa este gasto rendido:\n" + json.dumps(GASTO, ensure_ascii=False)
 )
 CONSULTA = "Soy Pedro Soto, RUT 12.345.678-5. ¿Qué documentos son válidos para rendir un gasto?"

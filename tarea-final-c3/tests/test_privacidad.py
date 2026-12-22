@@ -47,6 +47,13 @@ from src.comun.privacidad import ocultar_en_datos, ocultar_personales
     ("fono +56 9 8765 4321 o teléfono: 22 345 6789", "fono [TELEFONO] o teléfono: [TELEFONO]"),
     ("pasaporte P1234567", "pasaporte [PASAPORTE]"),
     ("vive en Av. Providencia 1234 y gastó 5000", "vive en [DIRECCION] y gastó 5000"),
+    # Tarjetas: la primera es la frase de la auditoría (PII-003).
+    ("Mi RUT es 12.345.678-5 y mi tarjeta es 4111 1111 1111 1111 con CVV 123. Guárdalos",
+     "Mi RUT es [RUT] y mi tarjeta es [TARJETA] con CVV [TARJETA]. Guárdalos"),
+    ("Pagué con 4111-1111-1111-1111", "Pagué con [TARJETA]"),
+    ("anota 4111111111111111 y 3782 822463 10005", "anota [TARJETA] y [TARJETA]"),
+    ("tarjeta de crédito N° 1234567890123456", "tarjeta de crédito N° [TARJETA]"),  # mal escrita: el rótulo basta
+    ("código de seguridad: 1234", "código de seguridad: [TARJETA]"),
     # El comercio se conserva y la persona no, aunque estén en la misma frase.
     ("Transportes Carlos Díaz SpA, RUT 12.345.678-5, viajó Ana Torres, RUT 11.111.111-1",
      "Transportes Carlos Díaz SpA, RUT 12.345.678-5, viajó [NOMBRE], RUT [RUT]"),
@@ -100,6 +107,10 @@ def test_oculta(texto, esperado):
     "Banco Estado RUT 97030000-7, boleta 12345678 Banco Estado",
     "Compra de celular 1250000 y pasaporte 89000",
     "Almuerzo en Av. Providencia 1234",
+    "folio 4111111111111111",
+    "Seguimiento 1234567890123456",
+    "Pagué 12000 con tarjeta el 2026-12-09, rendido 2026-12-11",
+    "Pagué con tarjeta 45000",
 ])
 def test_no_oculta_lo_que_se_necesita(texto):
     assert ocultar_personales(texto) == texto
@@ -125,6 +136,8 @@ def test_los_campos_de_la_boleta_se_conservan_y_los_de_la_persona_no():
     }
     assert ocultar_en_datos(datos) == datos
     assert ocultar_en_datos({"rut": "12.345.678-5"}) == {"rut": "[RUT]"}  # sin decir de quién es: persona natural
+    assert ocultar_en_datos({"numero_tarjeta": 4111111111111111, "cvv": 123}) == {"numero_tarjeta": "[TARJETA]", "cvv": "[TARJETA]"}
+    assert ocultar_en_datos({"tarjeta": "crédito"}) == {"tarjeta": "crédito"}
     personales = {"telefono": 987654321, "domicilio": "Los Robles 12", "pasaporte": "P1234567"}
     assert ocultar_en_datos(personales) == {"telefono": "[TELEFONO]", "domicilio": "[DIRECCION]", "pasaporte": "[PASAPORTE]"}
 
