@@ -36,6 +36,7 @@ por los nombres de las apps.
 | `TIMEOUT_A2A_SEG` | Espera máxima al verificador | `20` |
 | `TIEMPO_MAX_EJECUCION_SEG` | Tope global de una ejecución de `/chat` | `90` |
 | `MAX_EJECUCIONES_SIMULTANEAS` | Ejecuciones a la vez en el proceso | `4` |
+| `AGENTE_PAUSADO` | Pausa del agente (§5). `1` lo detiene; `0` o sin definir, activo | `0` |
 | `FORZAR_FALLO_A2A` | Solo para la evidencia de fallo controlado | `0` |
 | `MOSTRAR_TRAZAS` | Traza paso a paso del ReAct en `heroku logs` (ver abajo) | `1` |
 | `N8N_WEBHOOK_URL` | Base del agente de Tesorería en n8n (`https://<n8n>/webhook/c2tf-tesoreria`), ampliación n8n (contratos §12) | *(la de la instancia)* |
@@ -90,7 +91,7 @@ print(sys.argv[1], '· faltan:', sorted(esperados - nombres) or '-', '· otros (
 }
 revisar_nombres principal <app-principal>
 revisar_nombres verificador <app-verificador>
-#   esperado: «faltan: -». En «otros» pueden salir, y están bien: HEROKU_*.
+#   esperado: «faltan: -». En «otros» pueden salir, y están bien: HEROKU_* y AGENTE_PAUSADO (§5).
 #   Un URI_VERIFICADOR ahí es el error de tipeo de URL_VERIFICADOR.
 
 # TOKEN_A2A igual en las dos apps: deben salir dos huellas iguales (no muestra el token):
@@ -180,3 +181,21 @@ Lo que queda, **uno después del otro**:
 2. Antes de cualquier deploy, revertir el merge del #119 en `main` por PR (`git revert -m 1 013d20e`).
    Así el código y el grafo vuelven a coincidir.
 3. Si ya se había desplegado, volver a desplegar.
+
+## 5. Pausar y reactivar el agente
+
+Es el freno de emergencia para un hallazgo crítico (`entrega/caso_de_negocio.md`). No hay que desplegar:
+Heroku reinicia la app sola al cambiar la variable. Solo va en la app **principal**.
+
+```bash
+heroku config:set AGENTE_PAUSADO=1 -a <app-principal>     # pausar
+heroku config:set AGENTE_PAUSADO=0 -a <app-principal>     # reactivar
+```
+
+**Comprobarlo:** manda cualquier mensaje por la web. En pausa responde «El agente está en pausa…» y
+`heroku logs` muestra «agente en pausa: no se procesó». `/health` sigue en 200: no dice si está en pausa.
+
+- **Antes de pausar**, si se puede, espera a que terminen las ejecuciones en curso: el reinicio las corta,
+  y una que ya estaba cerrando puede alcanzar a registrar su veredicto.
+- **Mientras dure**, avisa a Control de Gestión: las rendiciones pasan a revisión humana.
+- Un valor que no se reconoce también pausa.

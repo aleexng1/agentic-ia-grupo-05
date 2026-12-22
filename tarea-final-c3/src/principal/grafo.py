@@ -36,6 +36,7 @@ from langgraph.graph import END, START, StateGraph
 from src.comun import errores
 from src.comun.contrato import Gasto
 from src.comun.errores import traducir_error
+from src.comun.pausa import MENSAJE_PAUSA, agente_en_pausa
 from src.comun.privacidad import ocultar_en_datos, ocultar_personales
 from src.comun.registro import obtener_registro, recortar
 from src.principal import router
@@ -106,6 +107,10 @@ class ErrorDeEjecucion(Exception):
         self.del_modelo = del_modelo
         self.etapa = etapa
         self.modelos = list(modelos or [])
+
+
+class AgenteEnPausa(ErrorDeEjecucion):
+    """AGENTE_PAUSADO está puesta (src/comun/pausa.py): no corrió ningún flujo ni se llamó a Gemini."""
 
 
 # ---------------------------------------------------------------------------
@@ -533,6 +538,8 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
     - `id_ejecucion`: el modo asíncrono de /chat lo crea antes, para devolverlo en el 202.
     - `limite`: instante (time.monotonic) del tope global. Si el turno termina después, no se
       entrega su resultado: la ejecución queda en "error" con un mensaje claro (y así se registra).
+
+    Con el agente en pausa lanza AgenteEnPausa: deja la fila en `ejecuciones` y no hace nada más.
     """
     texto = router.validar_mensaje(texto)
     # Datos personales (punto e, AUD-12): se ocultan aquí, antes del router, los logs y la memoria.
@@ -541,6 +548,13 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
     id_ejecucion = id_ejecucion or str(uuid4())
     fecha = datetime.now(timezone.utc)
     inicio = time.monotonic()
+    if agente_en_pausa():  # antes del grafo: no lee la memoria, no llama a Gemini y no registra veredictos
+        _REGISTRO.warning("ejecución %s · agente en pausa: no se procesó", id_ejecucion)
+        _registrar_ejecucion({
+            "id_ejecucion": id_ejecucion, "fecha": fecha, "ruta": "sin_ruta", "pasos": 0, "herramientas_usadas": [],
+            "hubo_a2a": False, "estado_final": "error", "duracion_ms": int((time.monotonic() - inicio) * 1000),
+        })
+        raise AgenteEnPausa(MENSAJE_PAUSA, id_ejecucion)
     if limite is None:  # modo síncrono: el mismo tope que el asíncrono, contado desde ahora
         limite = inicio + tiempo_max_ejecucion_seg()
     # Hora límite en reloj de pared (UTC), para quien no comparte el reloj monotónico (el ReAct).
