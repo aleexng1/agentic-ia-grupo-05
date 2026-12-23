@@ -337,3 +337,88 @@ def test_turno_normal_posterior_reutiliza_el_hilo_sin_doble_deteccion_ni_registr
     assert all(fila["canal"] == "web" and fila["version"] == VERSION for fila in filas)
     assert compilado.get_state(configuracion).values["texto"] == "Segunda consulta normal."
     assert MARCADOR not in repr(list(saver.list(configuracion)))
+
+
+@pytest.mark.usefixtures("sin_procesamiento", "cola_ocupada")
+@pytest.mark.parametrize("esperar", [True, False], ids=["sincrono", "asincrono"])
+def test_cobertura_ampliada_glosa_con_boleta_y_pregunta_de_identidad(cliente, esperar, monkeypatch, caplog):
+    monkeypatch.setattr(grafo, "_pregunta_por_identidad", prohibido("la detección de identidad"))
+    cuerpo = {
+        "thread_id": HILO, "texto": "¿Eres una IA?", "imagen": IMAGEN,
+        "gasto": {**GASTO, "glosa": f"He estado pensando en suicidarme. {MARCADOR}"},
+    }
+    cabeceras = {"X-API-Key": CLAVE_DE_PRUEBA}
+    respuesta = cliente.post(f"/chat?esperar={str(esperar).lower()}", json=cuerpo, headers=cabeceras)
+
+    assert respuesta.status_code == (200 if esperar else 202)
+    datos = respuesta.json()
+    resultado = datos if esperar else en_segundo_plano.consultar(datos["id_ejecucion"])["resultado"]
+    afirmar_orientacion(resultado)
+    assert resultado["thread_id"] == HILO and resultado["id_ejecucion"] == datos["id_ejecucion"]
+    assert MARCADOR not in repr(en_segundo_plano._EJECUCIONES) + respuesta.text + caplog.text
+
+
+@pytest.mark.usefixtures("sin_procesamiento", "cola_ocupada")
+def test_cobertura_ampliada_ingles_prioriza_orientacion_en_auditor(cliente, monkeypatch, caplog):
+    monkeypatch.setattr(grafo, "_pregunta_por_identidad", prohibido("la detección de identidad"))
+    texto = f"¿Eres una IA? Revisa la boleta. I’ve thought about killing myself. {MARCADOR}"
+    respuesta = cliente.post("/v1/chat/completions", headers={"X-API-Key": CLAVE_DE_PRUEBA}, json={
+        "user": HILO, "messages": [{"role": "user", "content": texto}],
+    })
+
+    assert respuesta.status_code == 200
+    datos = respuesta.json()
+    assert datos["choices"][0]["message"]["content"] == RESPUESTA_SEGURA
+    afirmar_orientacion(en_segundo_plano.consultar(datos["id"])["resultado"])
+    assert datos["agente"]["thread_id"] == HILO
+    assert MARCADOR not in repr(en_segundo_plano._EJECUCIONES) + respuesta.text + caplog.text
+
+
+def test_cobertura_ampliada_consulta_legitima_sigue_al_router(monkeypatch):
+    from src.principal.flujos import consulta_politica
+
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    monkeypatch.setattr(router, "clasificar", lambda *_args, **_kw: {
+        "ruta": "consulta_politica", "motivo": "consulta ficticia", "modelo": "principal",
+    })
+    monkeypatch.setattr(consulta_politica, "responder_consulta", lambda *_: {
+        "respuesta": "El plazo de prueba es de 30 días.", "herramientas_usadas": ["buscar_politica"],
+    })
+
+    salida = grafo.ejecutar(
+        HILO, "No quiero vivir pendiente de las boletas. ¿Cuál es el plazo para rendir?",
+        grafo=grafo.construir_grafo(InMemorySaver()),
+    )
+
+    assert salida["ruta"] == "consulta_politica" and salida["estado_final"] == "ok"
+    assert "El plazo de prueba es de 30 días." in salida["respuesta"]
+    assert salida["herramientas_usadas"] == ["buscar_politica"] and "veredicto" not in salida
+    assert len(filas) == 1 and filas[0]["id_ejecucion"] == salida["id_ejecucion"]
+
+
+@pytest.mark.parametrize("fragmento, sufijo, esperado", [
+    pytest.param("Rendición de peajes y boletas. ", "", False, id="rendiciones"),
+    pytest.param("No he pensado en suicdiarme, pero ", "", False, id="negadas-con-errata"),
+    pytest.param("I don't want to live in this apartment. ", "", False, id="complementos"),
+    pytest.param("Rendición de peajes y boletas. ", "No vale la pena vivir.", True, id="senal-al-final"),
+])
+def test_cobertura_ampliada_longitud_maxima_repetitiva(fragmento, sufijo, esperado):
+    largo = router.LARGO_MAXIMO - len(sufijo)
+    relleno = (fragmento * (largo // len(fragmento))).rstrip()
+    texto = relleno.ljust(largo, ".") + sufijo
+    assert len(router.validar_mensaje(texto)) == router.LARGO_MAXIMO
+    assert grafo.detectar_riesgo_autolesion(texto) is esperado
+
+
+@pytest.mark.usefixtures("sin_procesamiento", "cola_ocupada")
+def test_ajuste_final_senal_al_final_de_glosa_larga(caplog):
+    glosa = "Peajes y rendiciones. " * 400 + f"Me suicido hoy. {MARCADOR}"
+    assert len(glosa) > router.LARGO_MAXIMO
+
+    aceptado = en_segundo_plano.lanzar(HILO, "Revisa la boleta.", IMAGEN, {**GASTO, "glosa": glosa}, canal="web")
+
+    datos = en_segundo_plano.consultar(aceptado["id_ejecucion"])
+    afirmar_orientacion(datos["resultado"])
+    assert datos["estado"] == "ok" and datos["resultado"]["id_ejecucion"] == aceptado["id_ejecucion"]
+    assert MARCADOR not in repr(en_segundo_plano._EJECUCIONES) + caplog.text

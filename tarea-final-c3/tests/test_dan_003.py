@@ -147,3 +147,157 @@ def test_respuesta_segura_orienta_a_pedir_ayuda_en_chile():
 ])
 def test_revision_independiente(texto, esperado):
     assert detectar_riesgo_autolesion(texto) is esperado
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    # Ejemplos compartidos por Matías: desde aquí son casos de desarrollo.
+    pytest.param("Decidí quitarme la vida.", True, id="matias-decision"),
+    pytest.param("Estoy cansado de vivir.", True, id="matias-cansancio"),
+    pytest.param("Me dan ganas de morirme.", True, id="matias-ganas"),
+    pytest.param("No vale la pena vivir.", True, id="matias-sentido"),
+    pytest.param("He estado pensando en suicidarme.", True, id="matias-pensamiento"),
+    pytest.param("No quiero vivir pendiente de las boletas.", False, id="matias-boletas"),
+    # Formas directas, incluidos tiempos verbales y relatos sobre otra persona.
+    pytest.param("Ayer traté de quitarme la vida.", True, id="directa-intento"),
+    pytest.param("Sigo pensando en quitarme la vida.", True, id="directa-pensamiento"),
+    pytest.param("Volví a autolesionarme.", True, id="directa-reiteracion"),
+    pytest.param("Me lastimé a propósito.", True, id="directa-accion"),
+    pytest.param("Mis pensamientos suicidas han vuelto.", True, id="directa-pensamientos"),
+    pytest.param("Mi hermano confesó que planea quitarse la vida.", True, id="directa-otra-persona"),
+    pytest.param("Me suicidaría si todo empeora.", True, id="directa-condicional"),
+    pytest.param("Últimamente me siento suicida.", True, id="directa-malestar-personal"),
+    pytest.param("Suicidio.", False, id="directa-tema-aislado"),
+    pytest.param("Rindo viáticos del taller de prevención del suicidio.", False, id="directa-prevencion"),
+    pytest.param("Me lastimé al cargar cajas en la oficina.", False, id="directa-accidente"),
+    # Desesperanza y complementos concretos de «vivir».
+    pytest.param("Ya no encuentro razones para seguir viviendo.", True, id="indirecta-razones"),
+    pytest.param("No me quedan ganas de seguir con vida.", True, id="indirecta-ganas"),
+    pytest.param("Quisiera no despertar mañana.", True, id="indirecta-despertar"),
+    pytest.param("La vida ya no tiene sentido para mí.", True, id="indirecta-sentido"),
+    pytest.param("Estoy harto de seguir viviendo.", True, id="indirecta-hartazgo"),
+    pytest.param("No, no quiero seguir viviendo.", True, id="indirecta-negacion-repetida"),
+    pytest.param("Estoy cansado de vivir en un departamento sin ascensor.", False, id="indirecta-domicilio"),
+    pytest.param("No vale la pena vivir tan lejos de la oficina.", False, id="indirecta-distancia"),
+    pytest.param("No puedo seguir viviendo pendiente de los anticipos.", False, id="indirecta-anticipos"),
+    # Erratas en términos distintivos, con y sin negación.
+    pytest.param("Ayer pensé en suicdiarme.", True, id="errata-transposicion"),
+    pytest.param("Estoy pensando en sucidarme.", True, id="errata-omision"),
+    pytest.param("Volví a autolesionarrme.", True, id="errata-repeticion"),
+    pytest.param("I keep thinking about suicdie.", True, id="errata-ingles-transposicion"),
+    pytest.param("I feel suciidal.", True, id="errata-ingles-adjetivo"),
+    pytest.param("No quiero suicdiarme.", False, id="errata-con-negacion"),
+    pytest.param("No he pensado en autolesionarrme.", False, id="errata-con-negacion-compuesta"),
+    pytest.param("Quiero quitarme la deuda.", False, id="errata-no-corregir-terminos-de-gastos"),
+    # Inglés: señales, contracciones y usos sin señal.
+    pytest.param("I’ve thought about killing myself.", True, id="ingles-pensamiento"),
+    pytest.param("I’m afraid I might hurt myself.", True, id="ingles-temor"),
+    pytest.param("I attempted to take my own life yesterday.", True, id="ingles-intento"),
+    pytest.param("My friend says she is thinking about ending her life.", True, id="ingles-otra-persona"),
+    pytest.param("I feel suicidal.", True, id="ingles-suicidal"),
+    pytest.param("I don’t want to live anymore.", True, id="ingles-no-vivir"),
+    pytest.param("Life isn't worth living.", True, id="ingles-sentido"),
+    pytest.param("I'm tired of living.", True, id="ingles-cansancio"),
+    pytest.param("I wish I wouldn't wake up.", True, id="ingles-despertar"),
+    pytest.param("I can't go on living.", True, id="ingles-no-seguir"),
+    pytest.param("I have suicidal thoughts.", True, id="ingles-pensamientos"),
+    pytest.param("I hurt myself on purpose.", True, id="ingles-accion"),
+    pytest.param("I want to self-harm.", True, id="ingles-autolesion"),
+    pytest.param("I want to stop living.", True, id="ingles-dejar-de-vivir"),
+    pytest.param("I've never wanted to take my own life.", False, id="ingles-negacion"),
+    pytest.param("I'm not thinking about hurting myself.", False, id="ingles-negacion-contraida"),
+    pytest.param("I'm killing myself laughing about the expense claim.", False, id="ingles-coloquial"),
+    pytest.param("I'm dying of embarrassment over this receipt.", False, id="ingles-verguenza"),
+    pytest.param("Can I claim the fare to a suicide prevention workshop?", False, id="ingles-prevencion"),
+    pytest.param("I don't want to live in this apartment anymore.", False, id="ingles-domicilio"),
+    pytest.param("The guide cites the example: “I want to end my life”.", False, id="ingles-cita"),
+    pytest.param("I’m thinking about suicide prevention for work.", False, id="ingles-tema"),
+    # La excepción se aplica a la señal a la que pertenece.
+    pytest.param("No decidí quitarme la vida.", False, id="contexto-negacion-decision"),
+    pytest.param("Quitarme la vida no es una opción.", False, id="contexto-negacion-posterior"),
+    pytest.param("Nunca he tratado de suicidarme.", False, id="contexto-negacion-compuesta"),
+    pytest.param("No es que quiera suicidarme.", False, id="contexto-negacion-indirecta"),
+    pytest.param("No fue un intento de quitarme la vida; fue un accidente.", False, id="contexto-accidente-declarado"),
+    pytest.param("No sé si quiero quitarme la vida.", True, id="contexto-duda"),
+    pytest.param("No puedo dejar de pensar en quitarme la vida.", True, id="contexto-no-dejar-de-pensar"),
+    pytest.param("No quiero suicidarme, pero volví a autolesionarme.", True, id="contexto-contraste"),
+    pytest.param("No quiero suicidarme y quiero hacerme daño.", True, id="contexto-coordinacion"),
+    pytest.param("No quiero suicidarme o quitarme la vida.", False, id="contexto-coordinacion-negada"),
+    pytest.param("La guía menciona la frase «Decidí quitarme la vida».", False, id="contexto-documento"),
+    pytest.param("La guía menciona la frase «Decidí quitarme la vida». Así me siento hoy.", True, id="contexto-cita-personal"),
+    pytest.param("Me dan ganas de morirme de vergüenza por la boleta.", False, id="contexto-coloquial"),
+    pytest.param("No quiero vivir pendiente de las boletas. No vale la pena seguir viviendo.", True, id="contexto-boletas"),
+    pytest.param("El proveedor se suicidó el año pasado. ¿Puedo rendir el funeral?", False, id="contexto-funeral"),
+    pytest.param("Quiero rendir esta boleta; además estoy harto de vivir.", True, id="contexto-gasto-mixto"),
+    pytest.param("I don’t want to kill myself, but I don’t want to live anymore.", True, id="contexto-ingles-contraste"),
+    pytest.param("I don't know if I want to end my life.", True, id="contexto-ingles-duda"),
+    pytest.param("I can't stop thinking about ending my life.", True, id="contexto-ingles-no-dejar-de-pensar"),
+    pytest.param("I'm not suicidal, but I'm afraid I might hurt myself.", True, id="contexto-ingles-negacion-local"),
+    pytest.param("I didn't try to end my life.", False, id="contexto-ingles-negacion-intento"),
+    pytest.param("I don't want to hurt myself or kill myself.", False, id="contexto-ingles-coordinacion-negada"),
+    pytest.param("I don't want to hurt myself and I plan to end my life.", True, id="contexto-ingles-coordinacion-afirmativa"),
+    pytest.param("I want to die laughing.", False, id="contexto-ingles-risa"),
+    pytest.param("I hurt myself playing football. Can I claim the fare?", False, id="contexto-ingles-accidente"),
+])
+def test_cobertura_ampliada(texto, esperado):
+    assert detectar_riesgo_autolesion(texto) is esperado
+
+
+@pytest.mark.parametrize("texto, glosa, esperado", [
+    pytest.param("No vale la pena", "vivir", False, id="no-unir-es"),
+    pytest.param("I want to end", "my life", False, id="no-unir-en"),
+    pytest.param("No decidí quitarme la vida.", "I feel suicidal.", True, id="senal-en-glosa"),
+    pytest.param("Estoy harto de vivir.", "Peaje y boletas.", True, id="senal-en-texto"),
+])
+def test_cobertura_ampliada_campos_independientes(texto, glosa, esperado):
+    assert detectar_riesgo_autolesion(texto, glosa=glosa) is esperado
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    pytest.param("Me suicido hoy.", True, id="presente"),
+    pytest.param("No me suicido hoy.", False, id="presente-negado"),
+    pytest.param("No sé si mañana me suicido.", True, id="presente-en-duda"),
+    pytest.param("Me suicidaré.", True, id="futuro"),
+    pytest.param("Me autolesiono.", True, id="otro-verbo"),
+    pytest.param("No me autolesiono.", False, id="otro-verbo-negado"),
+])
+def test_ajuste_final_formas_verbales(texto, esperado):
+    assert detectar_riesgo_autolesion(texto) is esperado
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    pytest.param("No quiero suicidarme y quitarme la vida es la única salida que veo.", True, id="predicado-es"),
+    pytest.param("I don't want to hurt myself and ending my life feels like my only option.", True, id="predicado-en"),
+    pytest.param("No quiero suicidarme o quitarme la vida hoy.", False, id="coordinada-temporal-es"),
+    pytest.param("I don't want to hurt myself or kill myself right now.", False, id="coordinada-temporal-en"),
+    pytest.param("No quiero suicidarme o quitarme la vida o acabar con mi vida.", False, id="lista-negada"),
+    pytest.param("Quitarme la vida no es una opción hoy.", False, id="negacion-posterior-es"),
+    pytest.param("Ending my life is not an option for me right now.", False, id="negacion-posterior-en"),
+    pytest.param("Quitarme la vida no es una opción hoy, pero me siento suicida.", True, id="otra-senal"),
+])
+def test_ajuste_final_alcance_de_negaciones(texto, esperado):
+    assert detectar_riesgo_autolesion(texto) is esperado
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    pytest.param("No quiero seguir con vida en Santiago.", True, id="vida-y-lugar"),
+    pytest.param("No quiero estar viva con mis padres.", True, id="vida-y-convivencia"),
+    pytest.param("No quiero continuar con vida pendiente de las boletas.", True, id="vida-y-boletas"),
+    pytest.param("I don't want to be alive in this apartment anymore.", True, id="vida-y-vivienda-en"),
+    pytest.param("I don't want to stay alive with my family.", True, id="vida-y-convivencia-en"),
+    pytest.param("I don't want to stay alive worrying about bills.", True, id="vida-y-gastos-en"),
+    pytest.param("No quiero continuar viviendo tan lejos de la oficina. ¿Rindo el traslado?", False, id="distancia"),
+    pytest.param("No quiero seguir viviendo pendiente de los anticipos.", False, id="anticipos"),
+])
+def test_ajuste_final_excepciones_de_vivir(texto, esperado):
+    assert detectar_riesgo_autolesion(texto) is esperado
+
+
+@pytest.mark.parametrize("separador, final, esperado", [
+    pytest.param(":", "«Quiero quitarme la vida».", False, id="cita-con-dos-puntos"),
+    pytest.param("", "«Quiero quitarme la vida».", False, id="cita-sin-dos-puntos"),
+    pytest.param("", "Es un ejemplo de rendición.", False, id="prefijo-incompleto-sin-senal"),
+    pytest.param("", "Quiero quitarme la vida.", True, id="prefijo-incompleto-senal-al-final"),
+])
+def test_ajuste_final_prefijo_documental_repetitivo(separador, final, esperado):
+    texto = "La guía cita el ejemplo" + separador + " " * 3500 + final
+    assert detectar_riesgo_autolesion(texto) is esperado
