@@ -61,4 +61,4 @@ TEST_DATABASE_URL=<Postgres de prueba, nunca el de Heroku> python -m pytest test
 - **Otros campos no cuentan como cambio:** glosa, política y categoría declaradas, patente, OT, cargo o visto bueno. Si
   cambian la decisión, queda una versión nueva, pero no se observa por eso.
 - **El saldo es por conversación** (`docs/contratos.md` §9). En otra conversación, el saldo se revisa por el monto completo.
-- **Un id nuevo evita este control.** Para el mismo documento, lo cubre el punto j.
+- **Un id nuevo evita este control.** Para el mismo documento, lo cubre el [punto j](j.md).

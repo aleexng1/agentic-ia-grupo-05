@@ -71,8 +71,8 @@ Solicitud:
 - `texto`: 1 a 4000 caracteres. Lo revisa el router antes de llamar al modelo.
 - `imagen`: **opcional**, mismo formato que la parte de archivo del encargo A2A (§5).
   `mime_type` ∈ `image/jpeg`, `image/png`, `image/webp`.
-- `gasto`: **opcional**, un `Gasto` (§4) más `rut_emisor` y `folio` opcionales. Esos dos solo se
-  usan en el encargo al verificador; el ReAct recibe únicamente los campos de `Gasto`.
+- `gasto`: **opcional**, un `Gasto` (§4) más `rut_emisor` y `folio` opcionales. Esos dos se
+  usan en el encargo al verificador y para detectar un documento repetido (§15); el modelo recibe únicamente los campos de `Gasto`.
   Si no viene, `revisar_gasto` busca un objeto JSON con `"monto"` dentro de `texto`. Si faltan
   campos obligatorios, el flujo los pide (no los completa) y el turno termina en `ok`.
 
@@ -461,10 +461,12 @@ Reglas:
 
 Entrega para el router, en `src/principal/flujos/revisar_gasto.py`:
 ```
-revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_limite=None, origen=None)
+revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_limite=None, origen=None,
+             documento=None)
   -> {"respuesta", "pasos", "herramientas_usadas", "estado_final", "veredicto", "modelo"}
 ```
 - `origen` es `{"id_ejecucion", "canal"}` de la ejecución; se guarda con el veredicto (§7).
+- `documento` es `{"rut_emisor", "folio"}` declarados con el gasto (§15).
 - `verificacion` es la respuesta de `delegar_verificador` (§5). Si no cuadra o no se pudo
   verificar, una aprobación baja a «observar» **antes** de tocar el fondo y de `registrar_veredicto`
   (`motivo_piso_verificacion` en `nodo_cerrar`).
@@ -676,9 +678,10 @@ Código: `src/comun/pausa.py`, revisado en `grafo.ejecutar` antes del router. Cu
 
 ---
 
-## 15. Versiones de un veredicto (Curso 3, punto k; Sebastián)
+## 15. Versiones de un veredicto y documento duplicado (Curso 3, puntos k y j; Sebastián)
 
-Código: `src/principal/registro_veredictos.py`. Pruebas: `tests/test_reenvio.py`.
+Código: `src/principal/registro_veredictos.py`. Pruebas: `tests/test_reenvio.py` y
+`tests/test_documento_duplicado.py`.
 
 **`versiones_veredicto`** guarda una fila por cada veredicto distinto y nunca la sobrescribe. **`veredictos`** sigue con
 una fila por gasto, la del último, y suma `id_veredicto`, `control` y `monto_descontado`.
@@ -688,8 +691,9 @@ una fila por gasto, la del último, y suma `id_veredicto`, `control` y `monto_de
 | `orden` | Número creciente. La versión más reciente de un gasto es la de mayor `orden` |
 | `id_veredicto` | Único, `V-<uuid>`. Sale en `veredicto.id_veredicto` de `/chat` y `/registro`, y en `ejecuciones` |
 | `id_gasto`, `id_fondo`, `monto`, `fecha_gasto`, `proveedor`, `tipo_documento` | Los datos del gasto que se comparan. **La glosa no se compara ni se guarda** |
+| `rut_emisor`, `folio` | También se comparan. Van normalizados: RUT sin puntos, folio solo con dígitos y sin ceros a la izquierda. `NULL` si no se declararon |
 | `decision`, `motivo`, `politica_sugerida`, `categoria_sugerida`, `cuenta_sugerida` | El veredicto. El motivo explica por qué se observó |
-| `control` | `datos_cambiados`, `descuento_desconocido` o `NULL` |
+| `control` | `datos_cambiados`, `descuento_desconocido`, `documento_duplicado` o `NULL`. Si aplican dos, el primero; el motivo explica ambos |
 | `monto_descontado` | Cuánto lleva descontado del fondo ese gasto. `0`: nada. `NULL`: no se sabe |
 | `registrado_en`, `id_ejecucion`, `modelo`, `version`, `canal` | Cuándo y de dónde salió (§7) |
 
@@ -699,8 +703,14 @@ una fila por gasto, la del último, y suma `id_veredicto`, `control` y `monto_de
 - **Otros datos** (`datos_cambiados`): «observar», salvo que las reglas exijan «rechazar». Reenviarlo no lo libera, ni con
   los datos originales: lo decide Control de Gestión. Mientras tanto no entra a la reposición (§12).
 - **Aprobado antes de este punto** (`descuento_desconocido`): no se sabe cuánto se descontó, así que queda en «observar».
-- Es un control del sistema, no una regla de la política. `registrar_veredicto` lo vuelve a revisar y no acepta un
-  «aprobar» en esos casos (`ValueError`).
+- Omitir el RUT o el folio al reenviar no es un cambio: se conservan los de la versión anterior.
+
+**Documento duplicado** (`documento_duplicado`): si otro gasto ya usó el mismo RUT emisor + tipo + folio, «observar», salvo
+que las reglas exijan «rechazar». Vale el primero que lo usó, cualquiera haya sido su decisión, y no pierde su veredicto.
+Si falta alguno de los tres datos, no se puede comparar y no se supone.
+
+**Los dos son controles del sistema, no reglas de la política.** `registrar_veredicto` los vuelve a revisar y no acepta un
+«aprobar» en esos casos (`ValueError`).
 
 **Fondo.** Reenviar no descuenta ni devuelve. RG-08 se revisa por la diferencia entre el monto nuevo y lo ya descontado.
 

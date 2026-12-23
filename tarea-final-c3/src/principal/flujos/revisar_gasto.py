@@ -113,6 +113,7 @@ class EstadoRevision(EstadoAgente):
     uso_respaldo: NotRequired[bool]  # True si respondió MODELO_RESPALDO en el ReAct o en el juez
     hora_limite: NotRequired[str | None]  # ISO UTC; pasada esa hora no se registra nada (contratos §11.1 ter)
     origen: NotRequired[dict | None]  # {"id_ejecucion", "canal"}: se guardan con el veredicto (contratos §7)
+    documento: NotRequired[dict | None]  # {"rut_emisor", "folio"} declarados, para ver si se repite (contratos §15)
     modelo: NotRequired[str | None]  # el que propuso el veredicto (principal o respaldo)
 
 
@@ -685,14 +686,14 @@ def construir_agente(checkpointer=None):
             )
             ajustes.append(f"las reglas exactas exigen {piso.upper()} ({reglas})")
 
-        # Control del sistema (C3, punto k), no una regla de la política. Va antes del juez para no gastar
-        # esa llamada, y solo endurece: un «rechazar» de las reglas se mantiene.
-        reenvio = revisar_controles(gasto)
-        if reenvio:
-            registrar_traza("reenvio", {"gasto": gasto.get("id"), **reenvio})
+        # Controles del sistema (C3, puntos k y j), no reglas de la política. Van antes del juez para no gastar
+        # esa llamada, y solo endurecen: un «rechazar» de las reglas se mantiene.
+        control = revisar_controles(gasto, estado.get("documento"))
+        if control:
+            registrar_traza("control", {"gasto": gasto.get("id"), **control})
             if veredicto["decision"] == "aprobar":
                 veredicto["decision"] = "observar"
-            ajustes.append(reenvio["motivo"])
+            ajustes.append(control["motivo"])
 
         if veredicto["decision"] == "aprobar":
             # 5.º argumento = solo_respaldo: si el principal ya falló en el ReAct, el juez va
@@ -755,7 +756,7 @@ def construir_agente(checkpointer=None):
         # El que propuso el veredicto: el respaldo es «pegajoso», así que desde la primera falla propone él.
         modelo = nombre_modelo(respaldo=bool(estado.get("uso_respaldo")))
         origen = {**(estado.get("origen") or {}), "modelo": modelo, "version": version_app()}
-        registro = registrar_veredicto(gasto, veredicto, origen)
+        registro = registrar_veredicto(gasto, veredicto, origen, estado.get("documento"))
         veredicto["id_veredicto"] = registro.get("id_veredicto")
         registrar_traza(
             "fondo",
@@ -865,13 +866,16 @@ def conversar_con_caso(
     verificacion: dict | None = None,
     hora_limite: datetime | None = None,
     origen: dict | None = None,
+    documento: dict | None = None,
 ) -> str:
-    """Inicia un turno con el gasto original y, si vienen, el fondo, la verificación A2A, la hora límite y el origen."""
+    """Inicia un turno con el gasto original y, si vienen, el fondo, la verificación A2A, la hora límite,
+    el origen y el documento."""
     estado_inicial = {
         "gasto": gasto,
         "verificacion": verificacion,
         "hora_limite": hora_limite.isoformat() if hora_limite else None,
         "origen": origen,
+        "documento": documento,
     }
     if fondo is not None:
         estado_inicial["fondo"] = fondo
@@ -903,6 +907,7 @@ def revisar_caso(
     verificacion: dict | None = None,
     hora_limite: datetime | None = None,
     origen: dict | None = None,
+    documento: dict | None = None,
 ) -> dict:
     """Revisa un gasto y devuelve lo que necesitan el router y la tabla `ejecuciones`.
 
@@ -924,6 +929,8 @@ def revisar_caso(
 
     `origen`: {"id_ejecucion", "canal"} de esta ejecución; se guarda junto al veredicto.
 
+    `documento`: {"rut_emisor", "folio"} declarados con el gasto. El modelo no los recibe.
+
     El LLM solo lee mensajes: si `mensaje` no trae ya el gasto, se le agrega como JSON
     (igual que tarea-final-c1/pruebas/evaluar.py). El grafo igual valida y registra el
     gasto original del estado, no lo que diga el texto.
@@ -932,7 +939,7 @@ def revisar_caso(
     mensaje, gasto = ocultar_personales(mensaje), ocultar_en_datos(gasto)
     if MARCA_GASTO not in mensaje:
         mensaje = mensaje + MARCA_GASTO + json.dumps(gasto, ensure_ascii=False)
-    respuesta = conversar_con_caso(agente, mensaje, hilo, gasto, fondo, verificacion, hora_limite, origen)
+    respuesta = conversar_con_caso(agente, mensaje, hilo, gasto, fondo, verificacion, hora_limite, origen, documento)
     estado = agente.get_state({"configurable": {"thread_id": hilo}}).values
     return {
         "respuesta": respuesta,
@@ -992,6 +999,7 @@ def _conversar_con_estado(agente, mensaje: str, hilo: str, estado_inicial: dict)
         "verificacion": None,
         "hora_limite": None,
         "origen": None,
+        "documento": None,
         "modelo": None,
         "gasto": None,
         "clasificacion": None,

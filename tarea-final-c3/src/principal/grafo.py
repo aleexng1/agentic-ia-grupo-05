@@ -53,7 +53,7 @@ _GRAVEDAD_DECISION = {"aprobar": 0, "observar": 1, "rechazar": 2}
 
 CAMPOS_GASTO = tuple(Gasto.__annotations__)
 CAMPOS_GASTO_OBLIGATORIOS = tuple(sorted(Gasto.__required_keys__))
-# Datos de la boleta que se declaran con el gasto pero no son parte del tipo Gasto (solo A2A).
+# Datos de la boleta que se declaran con el gasto pero no son parte del tipo Gasto (A2A y duplicados).
 CAMPOS_SOLO_BOLETA = ("rut_emisor", "folio")
 
 # Adjuntos del turno en curso (la imagen), fuera del estado persistido. id_ejecucion → imagen.
@@ -395,6 +395,8 @@ def crear_nodo_revisar_gasto(checkpointer):
             "verificacion": verificacion,
             # Para unir el veredicto con esta ejecución (punto f).
             "origen": {"id_ejecucion": estado["id_ejecucion"], "canal": estado.get("canal")},
+            # Para ver si otro gasto ya rindió el mismo documento (punto j). El modelo no lo recibe.
+            "documento": {campo: gasto.get(campo) for campo in CAMPOS_SOLO_BOLETA},
         }
         if estado.get("hora_limite"):
             # Si ya pasó, el ReAct no debe llamar a registrar_veredicto (contratos §11.1 ter).

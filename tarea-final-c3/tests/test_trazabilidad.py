@@ -83,7 +83,7 @@ def _por_el_grafo(revisar_gasto, monkeypatch, principal, respaldo=None):  # noqa
     """Un gasto de punta a punta por el grafo; devuelve (salida, origen con que se registró)."""
     origenes, original = [], revisar_gasto.registrar_veredicto
 
-    def espia(gasto, veredicto, origen=None):
+    def espia(gasto, veredicto, origen=None, documento=None):
         origenes.append(origen)
         return original(gasto, veredicto)
 

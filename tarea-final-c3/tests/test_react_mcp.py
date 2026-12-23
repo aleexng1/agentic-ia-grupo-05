@@ -153,7 +153,7 @@ def revisar_gasto(monkeypatch):
 
     registros = []
 
-    def registrar_falso(gasto, veredicto, origen=None):
+    def registrar_falso(gasto, veredicto, origen=None, documento=None):
         registros.append((gasto["id"], veredicto["decision"]))
         return {
             "antes": None,
@@ -165,7 +165,7 @@ def revisar_gasto(monkeypatch):
 
     monkeypatch.setattr(modulo, "_obtener_respaldo", lambda: None)  # sin depender del .env
     monkeypatch.setattr(modulo, "registrar_veredicto", registrar_falso)
-    monkeypatch.setattr(modulo, "revisar_controles", lambda _gasto: None)
+    monkeypatch.setattr(modulo, "revisar_controles", lambda *_a: None)
     monkeypatch.setattr(
         modulo,
         "juzgar_con_validacion",

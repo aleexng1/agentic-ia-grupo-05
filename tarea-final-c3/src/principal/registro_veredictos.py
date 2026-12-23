@@ -15,6 +15,7 @@ Decisiones de diseño:
 - reiniciar_registro solo vacía la tabla: no toca otros datos. Es para pruebas.
 """
 
+import re
 from uuid import uuid4
 
 from src.comun.contrato import DECISIONES, Gasto, Veredicto
@@ -45,6 +46,8 @@ CREATE TABLE IF NOT EXISTS versiones_veredicto (
     fecha_gasto         TEXT,
     proveedor           TEXT,
     tipo_documento      TEXT,
+    rut_emisor          TEXT,
+    folio               TEXT,
     decision            TEXT NOT NULL CHECK (decision IN ('aprobar', 'observar', 'rechazar')),
     motivo              TEXT NOT NULL,
     politica_sugerida   TEXT NOT NULL,
@@ -76,7 +79,8 @@ _CANDADO_VEREDICTOS = 7_052_002
 # Los datos del gasto que se comparan, con su nombre para la persona. La glosa no: llega con los datos
 # personales ocultos (punto e) y no se guarda.
 _DATOS_GASTO = {"monto": "monto", "fecha_gasto": "fecha", "proveedor": "proveedor",
-                "tipo_documento": "tipo de documento", "id_fondo": "fondo"}
+                "tipo_documento": "tipo de documento", "id_fondo": "fondo",
+                "rut_emisor": "RUT del emisor", "folio": "folio"}
 # Lo que hace distinto a un veredicto. El motivo no está: el modelo lo redacta distinto cada vez, y un
 # reenvío igual no debe cambiar el id_veredicto sobre el que decide Control de Gestión.
 _COLUMNAS_CONTENIDO = (
@@ -84,6 +88,7 @@ _COLUMNAS_CONTENIDO = (
 )
 DATOS_CAMBIADOS = "datos_cambiados"
 DESCUENTO_DESCONOCIDO = "descuento_desconocido"
+DOCUMENTO_DUPLICADO = "documento_duplicado"
 LO_DECIDE = "reenviarlo no lo libera, lo decide Control de Gestión"
 
 # De dónde salió el veredicto (Curso 3, punto f). Se repiten modelo, versión y canal, que también están
@@ -104,10 +109,31 @@ def _preparar_tabla(conexion) -> None:
     conexion.execute(_MIGRAR_ANTERIORES)
 
 
-def _datos(gasto: Gasto) -> dict:
-    """Los datos comparables del gasto. Mayúsculas y espacios del proveedor no cuentan como cambio."""
+def _rut(valor) -> str | None:
+    """«76.123.456-7» y «76123456-7» son el mismo. None si no es un RUT (por ejemplo, un dato oculto)."""
+    texto = re.sub(r"[.\-\s]", "", str(valor or "")).upper().lstrip("0")
+    return f"{texto[:-1]}-{texto[-1]}" if re.fullmatch(r"\d+[\dK]", texto) else None
+
+
+def _folio(valor) -> str | None:
+    """Solo los dígitos, sin ceros a la izquierda, igual que el verificador: «N° 000123» y «123» son el mismo."""
+    return re.sub(r"\D", "", str(valor or "")).lstrip("0") or None
+
+
+def _datos(gasto: Gasto, documento: dict | None = None, previa: dict | None = None) -> dict:
+    """Los datos comparables del gasto. Mayúsculas y espacios no cuentan como cambio.
+
+    `documento`: {"rut_emisor", "folio"}, opcionales. Si ahora no vienen, se conservan los de la versión
+    anterior: omitirlos no es un cambio ni sirve para saltarse el control de duplicados.
+    """
     textos = {c: " ".join(str(gasto.get(c) or "").split()) or None for c in _DATOS_GASTO}
-    return {**textos, "monto": int(gasto["monto"])}
+    documento, previa = documento or {}, previa or {}
+    return {
+        **textos,
+        "monto": int(gasto["monto"]),
+        "rut_emisor": _rut(documento.get("rut_emisor")) or previa.get("rut_emisor"),
+        "folio": _folio(documento.get("folio")) or previa.get("folio"),
+    }
 
 
 def _igual(uno, otro) -> bool:
@@ -122,11 +148,10 @@ def _ultima_version(conexion, id_gasto: str) -> dict | None:
     return dict(zip([columna.name for columna in cursor.description], fila)) if fila else None
 
 
-def _control_de_reenvio(previa: dict | None, gasto: Gasto) -> dict | None:
+def _control_de_reenvio(previa: dict | None, datos: dict) -> dict | None:
     """{"control", "motivo"} si el gasto debe quedar en «observar» por su veredicto anterior; None si no."""
     if previa is None:
         return None
-    datos = _datos(gasto)
     # Un veredicto antiguo no guardó todos los datos: solo se compara lo que se conoce.
     cambios = [
         nombre for campo, nombre in _DATOS_GASTO.items()
@@ -145,11 +170,42 @@ def _control_de_reenvio(previa: dict | None, gasto: Gasto) -> dict | None:
     return None
 
 
-def revisar_controles(gasto: Gasto) -> dict | None:
-    """Punto k (AUD-08): dice si este gasto debe quedar en «observar» por ser un reenvío. Solo lee."""
+def _control_de_documento(conexion, id_gasto: str, datos: dict) -> dict | None:
+    """Punto j (AUD-09): {"control", "motivo"} si otro gasto usó antes el mismo documento; None si no.
+
+    Vale el primero que lo usó: que después llegue un duplicado no le quita su veredicto.
+    """
+    documento = {c: datos[c] for c in ("rut_emisor", "tipo_documento", "folio")}
+    if None in documento.values():  # sin los tres datos no se puede saber, y no se supone
+        return None
+    primero = conexion.execute(
+        """
+        SELECT id_gasto, id_veredicto FROM versiones_veredicto
+        WHERE rut_emisor = %(rut_emisor)s AND folio = %(folio)s AND lower(tipo_documento) = lower(%(tipo_documento)s)
+        ORDER BY orden LIMIT 1
+        """,
+        documento,
+    ).fetchone()
+    if primero is None or primero[0] == id_gasto:
+        return None
+    return {"control": DOCUMENTO_DUPLICADO, "motivo": f"el mismo documento (RUT del emisor, tipo y folio) ya se rindió en el "
+                                                      f"gasto {primero[0]}, veredicto {primero[1]}; {LO_DECIDE}"}
+
+
+def _controles(conexion, previa: dict | None, gasto: Gasto, datos: dict) -> dict | None:
+    """Los dos controles juntos: se guarda el primero y el motivo explica todos."""
+    aplican = [c for c in (_control_de_reenvio(previa, datos), _control_de_documento(conexion, gasto["id"], datos)) if c]
+    if not aplican:
+        return None
+    return {"control": aplican[0]["control"], "motivo": "; además, ".join(c["motivo"] for c in aplican)}
+
+
+def revisar_controles(gasto: Gasto, documento: dict | None = None) -> dict | None:
+    """Dice si este gasto debe quedar en «observar» por ser un reenvío (punto k) o repetir un documento (punto j)."""
     with conectar_postgres() as conexion:
         _preparar_tabla(conexion)
-        return _control_de_reenvio(_ultima_version(conexion, gasto["id"]), gasto)
+        previa = _ultima_version(conexion, gasto["id"])
+        return _controles(conexion, previa, gasto, _datos(gasto, documento, previa))
 
 
 def _foto(conexion, id_gasto: str) -> dict:
@@ -170,11 +226,13 @@ def _foto(conexion, id_gasto: str) -> dict:
     return {"registros": total, "por_decision": por_decision, "gasto": gasto}
 
 
-def registrar_veredicto(gasto: Gasto, veredicto: Veredicto, origen: dict | None = None) -> dict:
+def registrar_veredicto(gasto: Gasto, veredicto: Veredicto, origen: dict | None = None,
+                        documento: dict | None = None) -> dict:
     """Guarda el veredicto de un gasto y devuelve el estado antes y después.
 
     `origen`: {"id_ejecucion", "modelo", "version", "canal"} de la ejecución que lo produjo. Lo que
     falte queda en NULL. Si el veredicto es igual al guardado, conserva su id_veredicto, motivo y origen.
+    `documento`: {"rut_emisor", "folio"} declarados, si vienen (punto j).
 
     Devuelve un diccionario con al menos:
         "antes":   cómo estaba el registro antes de guardar (ej. cantidad de filas),
@@ -187,7 +245,6 @@ def registrar_veredicto(gasto: Gasto, veredicto: Veredicto, origen: dict | None 
     nueva = {
         "id_veredicto": f"V-{uuid4()}",
         "id_gasto": gasto["id"],
-        **_datos(gasto),
         "decision": veredicto["decision"],
         "motivo": veredicto["motivo"],
         "politica_sugerida": veredicto["politica_sugerida"],
@@ -200,10 +257,11 @@ def registrar_veredicto(gasto: Gasto, veredicto: Veredicto, origen: dict | None 
         _preparar_tabla(conexion)
         antes = _foto(conexion, gasto["id"])
         previa = _ultima_version(conexion, gasto["id"])
-        reenvio = _control_de_reenvio(previa, gasto)
-        if reenvio and nueva["decision"] == "aprobar":
-            raise ValueError(f"No se puede aprobar {gasto['id']}: {reenvio['motivo']}.")
-        nueva["control"] = reenvio["control"] if reenvio else None
+        nueva |= _datos(gasto, documento, previa)
+        control = _controles(conexion, previa, gasto, nueva)
+        if control and nueva["decision"] == "aprobar":
+            raise ValueError(f"No se puede aprobar {gasto['id']}: {control['motivo']}.")
+        nueva["control"] = control["control"] if control else None
         # Lo descontado no se devuelve: si no se aprueba, sigue lo del veredicto anterior (None = no se sabe).
         if nueva["decision"] == "aprobar":
             nueva["monto_descontado"] = nueva["monto"]
@@ -217,11 +275,11 @@ def registrar_veredicto(gasto: Gasto, veredicto: Veredicto, origen: dict | None 
             conexion.execute(
                 """
                 INSERT INTO versiones_veredicto (id_veredicto, id_gasto, id_fondo, monto, fecha_gasto, proveedor,
-                                                 tipo_documento, decision, motivo, politica_sugerida,
+                                                 tipo_documento, rut_emisor, folio, decision, motivo, politica_sugerida,
                                                  categoria_sugerida, cuenta_sugerida, control, monto_descontado,
                                                  id_ejecucion, modelo, version, canal)
                 VALUES (%(id_veredicto)s, %(id_gasto)s, %(id_fondo)s, %(monto)s, %(fecha_gasto)s, %(proveedor)s,
-                        %(tipo_documento)s, %(decision)s, %(motivo)s, %(politica_sugerida)s,
+                        %(tipo_documento)s, %(rut_emisor)s, %(folio)s, %(decision)s, %(motivo)s, %(politica_sugerida)s,
                         %(categoria_sugerida)s, %(cuenta_sugerida)s, %(control)s, %(monto_descontado)s,
                         %(id_ejecucion)s, %(modelo)s, %(version)s, %(canal)s)
                 """,
