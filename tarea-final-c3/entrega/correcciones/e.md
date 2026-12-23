@@ -58,7 +58,7 @@ En el primer caso la decisión sigue siendo «aprobar» con la cuenta `CTA-6100`
 emisor y el folio. `tests/test_privacidad.py` (97 pruebas) comprueba además que no cambian la política, los gastos de
 `caso_de_negocio.md`, los del golden set ni lo que responden `validar_gasto` y `consultar_fondo`.
 
-Suite completa sin las pruebas que usan Gemini: 826 pasan, 15 se omiten, 0 fallan.
+Suite completa sin las pruebas que usan Gemini: 841 pasan, 56 se omiten (necesitan Postgres), 0 fallan.
 
 ## Correcciones después de la revisión de Alex (PR 154)
 
