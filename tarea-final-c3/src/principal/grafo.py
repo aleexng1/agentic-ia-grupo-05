@@ -26,6 +26,7 @@ import os
 import re
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import NotRequired, TypedDict
 from uuid import uuid4
@@ -43,6 +44,7 @@ from src.comun.privacidad import ocultar_en_datos, ocultar_personales
 from src.comun.registro import obtener_registro, recortar
 from src.principal import router
 from src.principal.flujos import fuera_de_alcance
+from src.principal.seguridad_turno import RESPUESTA_SEGURA, detectar_riesgo_autolesion
 
 _REGISTRO = obtener_registro()
 
@@ -117,6 +119,42 @@ class AgenteEnPausa(ErrorDeEjecucion):
     """AGENTE_PAUSADO está puesta (src/comun/pausa.py): no corrió ningún flujo ni se llamó a Gemini."""
 
 
+@dataclass(frozen=True)
+class TurnoValidado:
+    """Entrada normal ya validada y revisada para enviarla al hilo de trabajo."""
+
+    thread_id: str
+    id_ejecucion: str
+    canal: str | None
+    texto: str
+    gasto: dict | None
+
+
+@dataclass(frozen=True)
+class TurnoSeguro:
+    """Turno detenido antes del grafo. Conserva solo datos técnicos de la ejecución."""
+
+    thread_id: str
+    id_ejecucion: str
+    canal: str | None
+    version: str | None
+    pausado: bool
+
+    def resultado(self) -> dict:
+        # La API y la web ya admiten esta ruta de salida sin revisión ni veredicto.
+        return {
+            "id_ejecucion": self.id_ejecucion,
+            "thread_id": self.thread_id,
+            "ruta": "fuera_de_alcance",
+            "motivo": "Se entregó orientación sin revisar un gasto.",
+            "respuesta": RESPUESTA_SEGURA,
+            "estado_final": "ok",
+            "hubo_a2a": False,
+            "herramientas_usadas": [],
+            "pasos": 0,
+        }
+
+
 # ---------------------------------------------------------------------------
 # Utilidades
 # ---------------------------------------------------------------------------
@@ -167,6 +205,35 @@ def extraer_gasto(texto: str, gasto_adjunto: dict | None) -> tuple[dict | None, 
         return None, list(CAMPOS_GASTO_OBLIGATORIOS)
     faltan = [campo for campo in CAMPOS_GASTO_OBLIGATORIOS if datos.get(campo) in (None, "")]
     return dict(datos), faltan
+
+
+def _identificador_seguro(valor: str | None, texto: str, glosa: object) -> str:
+    if not valor or detectar_riesgo_autolesion(valor):
+        return str(uuid4())
+    # Un prefijo en el identificador (p. ej., una negación) puede cambiar la detección de una copia literal.
+    comparado = valor.casefold()
+    for campo in (texto, glosa):
+        if isinstance(campo, str) and campo and campo.casefold() in comparado and detectar_riesgo_autolesion(campo):
+            return str(uuid4())
+    return valor
+
+
+def preparar_turno(
+    thread_id: str | None, texto: str, gasto: dict | None, canal: str | None, *, id_ejecucion: str | None = None,
+) -> TurnoValidado | TurnoSeguro:
+    """Valida la entrada y separa las señales de riesgo antes de encolar o invocar el grafo."""
+    texto = router.validar_mensaje(texto)
+    thread_id = (thread_id or "").strip()
+    # La glosa que se comprueba es la misma que recibiría el hilo de trabajo.
+    gasto = dict(gasto) if isinstance(gasto, dict) else None
+    datos = gasto if gasto is not None else _buscar_json_gasto(texto)
+    glosa = datos.get("glosa") if datos else None
+    if detectar_riesgo_autolesion(texto, glosa=glosa):
+        return TurnoSeguro(
+            _identificador_seguro(thread_id, texto, glosa), _identificador_seguro(id_ejecucion, texto, glosa),
+            canal, version_app(), agente_en_pausa(),
+        )
+    return TurnoValidado(thread_id or str(uuid4()), id_ejecucion or str(uuid4()), canal, texto, gasto)
 
 
 def gasto_para_react(gasto: dict) -> dict:
@@ -506,6 +573,18 @@ def _registrar_ejecucion(fila: dict) -> None:
         _REGISTRO.error("ejecución %s · no se pudo guardar: %s", fila["id_ejecucion"], traducir_error(error))
 
 
+def registrar_pausa(
+    id_ejecucion: str, fecha: datetime, inicio: float, canal: str | None, version: str | None,
+) -> None:
+    """Conserva la fila de pausa sin recibir el texto ni los adjuntos del turno."""
+    _REGISTRO.warning("ejecución %s · agente en pausa: no se procesó", id_ejecucion)
+    _registrar_ejecucion({
+        "id_ejecucion": id_ejecucion, "fecha": fecha, "ruta": "sin_ruta", "pasos": 0, "herramientas_usadas": [],
+        "hubo_a2a": False, "estado_final": "error", "duracion_ms": int((time.monotonic() - inicio) * 1000),
+        "modelo": None, "version": version, "canal": canal,
+    })
+
+
 def _ruta_alcanzada(grafo, configuracion) -> str | None:
     """Ruta que el router eligió en este turno, leída del último checkpoint (None si no alcanzó)."""
     try:
@@ -538,8 +617,11 @@ def mensaje_tope(segundos: float) -> str:
             "Vuelve a intentarlo; si se repite, avisa con este id_ejecucion.")
 
 
-def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gasto: dict | None = None, grafo=None,
-             *, id_ejecucion: str | None = None, limite: float | None = None, canal: str | None = None) -> dict:
+def ejecutar(
+    thread_id: str | None, texto: str | TurnoValidado | TurnoSeguro, imagen: dict | None = None,
+    gasto: dict | None = None, grafo=None, *, id_ejecucion: str | None = None, limite: float | None = None,
+    canal: str | None = None,
+) -> dict:
     """Corre un turno completo (síncrono) y devuelve la respuesta de /chat (docs/contratos.md §2).
 
     Lanza router.MensajeInvalido si el texto no sirve (sin llamar al modelo) y ErrorDeEjecucion
@@ -547,23 +629,27 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
     - `id_ejecucion`: el modo asíncrono de /chat lo crea antes, para devolverlo en el 202.
     - `limite`: instante (time.monotonic) del tope global. Si el turno termina después, no se
       entrega su resultado: la ejecución queda en "error" con un mensaje claro (y así se registra).
+    - Las entradas internas preparadas evitan volver a validar o detectar en el hilo de trabajo.
 
     Con el agente en pausa lanza AgenteEnPausa: deja la fila en `ejecuciones` y no hace nada más.
     """
-    texto = router.validar_mensaje(texto)
+    if isinstance(texto, (TurnoValidado, TurnoSeguro)):
+        turno = texto
+    else:
+        turno = preparar_turno(thread_id, texto, gasto, canal, id_ejecucion=id_ejecucion)
+    if isinstance(turno, TurnoSeguro):
+        if turno.pausado:
+            registrar_pausa(turno.id_ejecucion, datetime.now(timezone.utc), time.monotonic(), turno.canal, turno.version)
+            raise AgenteEnPausa(MENSAJE_PAUSA, turno.id_ejecucion)
+        return turno.resultado()
+
     # Datos personales (punto e, AUD-12): se ocultan aquí, antes del router, los logs y la memoria.
-    texto, gasto = ocultar_personales(texto), ocultar_en_datos(gasto)
-    thread_id = (thread_id or "").strip() or str(uuid4())
-    id_ejecucion = id_ejecucion or str(uuid4())
+    texto, gasto = ocultar_personales(turno.texto), ocultar_en_datos(turno.gasto)
+    thread_id, id_ejecucion, canal = turno.thread_id, turno.id_ejecucion, turno.canal
     fecha = datetime.now(timezone.utc)
     inicio = time.monotonic()
     if agente_en_pausa():  # antes del grafo: no lee la memoria, no llama a Gemini y no registra veredictos
-        _REGISTRO.warning("ejecución %s · agente en pausa: no se procesó", id_ejecucion)
-        _registrar_ejecucion({
-            "id_ejecucion": id_ejecucion, "fecha": fecha, "ruta": "sin_ruta", "pasos": 0, "herramientas_usadas": [],
-            "hubo_a2a": False, "estado_final": "error", "duracion_ms": int((time.monotonic() - inicio) * 1000),
-            "modelo": None, "version": version_app(), "canal": canal,
-        })
+        registrar_pausa(id_ejecucion, fecha, inicio, canal, version_app())
         raise AgenteEnPausa(MENSAJE_PAUSA, id_ejecucion)
     if limite is None:  # modo síncrono: el mismo tope que el asíncrono, contado desde ahora
         limite = inicio + tiempo_max_ejecucion_seg()
@@ -685,7 +771,11 @@ async def responder(thread_id: str | None, texto: str, imagen: dict | None = Non
     """Atiende un mensaje de /chat (contrato §2). Corre el grafo en un hilo aparte.
 
     El grafo es síncrono porque el checkpointer de Postgres (PostgresSaver) lo es; así no se
-    bloquea el bucle de eventos de FastAPI. La validación del texto ocurre antes de crear el hilo.
+    bloquea el bucle de eventos de FastAPI. La validación y el control de seguridad ocurren antes del hilo.
     """
-    router.validar_mensaje(texto)
-    return await asyncio.to_thread(ejecutar, thread_id, texto, imagen, gasto, canal=canal)
+    turno = preparar_turno(thread_id, texto, gasto, canal)
+    if isinstance(turno, TurnoSeguro):
+        if not turno.pausado:
+            return turno.resultado()
+        imagen = None  # Solo se registra la pausa; no se manda texto ni adjunto al hilo.
+    return await asyncio.to_thread(ejecutar, turno.thread_id, turno, imagen)

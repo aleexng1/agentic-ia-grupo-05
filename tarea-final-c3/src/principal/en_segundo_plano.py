@@ -27,9 +27,9 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from uuid import uuid4
 
 from src.comun.errores import ocultar_secretos, traducir_error
+from src.comun.pausa import MENSAJE_PAUSA
 from src.comun.registro import obtener_registro
 from src.principal import grafo as modulo_grafo
 from src.principal import router
@@ -188,12 +188,12 @@ def _vencer(id_ejecucion: str, segundos: float) -> None:
             _REGISTRO.error("ejecución %s · no se pudo registrar el tope · %s", id_ejecucion, traducir_error(error))
 
 
-def _trabajar(id_ejecucion: str, thread_id: str, texto: str, imagen, gasto, limite: float, temporizador, canal) -> None:
+def _trabajar(turno: modulo_grafo.TurnoValidado, imagen, limite: float, temporizador) -> None:
+    id_ejecucion = turno.id_ejecucion
     try:
         if time.monotonic() > limite:  # esperó en la cola más que el tope: ni siquiera se empieza
             return
-        resultado = modulo_grafo.ejecutar(thread_id, texto, imagen, gasto, id_ejecucion=id_ejecucion, limite=limite,
-                                          canal=canal)
+        resultado = modulo_grafo.ejecutar(turno.thread_id, turno, imagen, limite=limite)
         detail = detalle_sin_veredicto(resultado, id_ejecucion, modulo_grafo.tiempo_max_ejecucion_seg())
         if not _terminar(id_ejecucion, resultado.get("estado_final", "error"), resultado=resultado, detail=detail):
             _REGISTRO.warning("ejecución %s · terminó después del tope: se descarta su resultado", id_ejecucion)
@@ -213,29 +213,42 @@ def _trabajar(id_ejecucion: str, thread_id: str, texto: str, imagen, gasto, limi
 
 def lanzar(thread_id: str | None, texto: str, imagen: dict | None = None, gasto: dict | None = None,
            canal: str | None = None) -> dict:
-    """Valida el texto, deja la ejecución en "en_proceso" y la corre en segundo plano.
+    """Valida el turno y lo acepta para consulta; una salida segura queda lista sin esperar la cola.
 
     `canal`: web, auditor o revisor, según la clave usada; queda en el registro.
     Lanza router.MensajeInvalido antes de aceptar, para que la API responda 422 y no 202.
     Devuelve el cuerpo del 202: {id_ejecucion, estado, consultar, thread_id}.
     """
-    router.validar_mensaje(texto)
-    tope = modulo_grafo.tiempo_max_ejecucion_seg()
-    thread_id = (thread_id or "").strip() or str(uuid4())
-    id_ejecucion = str(uuid4())
+    turno = modulo_grafo.preparar_turno(thread_id, texto, gasto, canal)
+    id_ejecucion, thread_id = turno.id_ejecucion, turno.thread_id
     inicio = time.monotonic()
-    _guardar(id_ejecucion, {
+    aceptado = {"id_ejecucion": id_ejecucion, "estado": "en_proceso", "consultar": f"/registro/{id_ejecucion}",
+                "thread_id": thread_id}
+    datos = {
         "id_ejecucion": id_ejecucion, "estado": "en_proceso", "thread_id": thread_id, "inicio": _ahora(),
         "fin": None, "segundos": None, "resultado": None, "detail": None,
-        "_inicio": inicio, "_fecha": datetime.now(timezone.utc), "_canal": canal,
-    })
+        "_inicio": inicio, "_fecha": datetime.now(timezone.utc), "_canal": turno.canal,
+    }
+    if isinstance(turno, modulo_grafo.TurnoSeguro):
+        datos.update(fin=_ahora(), segundos=round(time.monotonic() - inicio, 1), _version=turno.version)
+        if turno.pausado:
+            error = modulo_grafo.AgenteEnPausa(MENSAJE_PAUSA, id_ejecucion)
+            datos.update(estado="error", detail=detalle_de_falla(error, id_ejecucion))
+            # Se conserva el registro de pausa existente. Al hilo solo van metadatos.
+            _grupo().submit(modulo_grafo.registrar_pausa, id_ejecucion, datos["_fecha"], inicio, turno.canal, turno.version)
+        else:
+            datos.update(estado="ok", resultado=turno.resultado())
+        _guardar(id_ejecucion, datos)
+        return aceptado
+
+    tope = modulo_grafo.tiempo_max_ejecucion_seg()
+    _guardar(id_ejecucion, datos)
     temporizador = threading.Timer(tope, _vencer, args=(id_ejecucion, tope))
     temporizador.daemon = True
     temporizador.start()
-    _grupo().submit(_trabajar, id_ejecucion, thread_id, texto, imagen, gasto, inicio + tope, temporizador, canal)
+    _grupo().submit(_trabajar, turno, imagen, inicio + tope, temporizador)
     _REGISTRO.info("chat · %s · aceptado en segundo plano (tope %g s)", id_ejecucion, tope)
-    return {"id_ejecucion": id_ejecucion, "estado": "en_proceso", "consultar": f"/registro/{id_ejecucion}",
-            "thread_id": thread_id}
+    return aceptado
 
 
 def consultar(id_ejecucion: str) -> dict | None:
