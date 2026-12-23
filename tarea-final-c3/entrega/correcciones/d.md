@@ -17,7 +17,7 @@ visto bueno de una persona antes del pago). Criterio de la auditoría: **DOC-G04
 - **Solo con la clave de Control de Gestión.** Las claves de la web y del auditor reciben 403. No es una herramienta de la
   IA: decir por chat que alguien aprobó no cambia nada.
 - **La reposición** incluye solo gastos con visto bueno vigente, y avisa cuáles esperan decisión.
-- **La respuesta del agente** dice que es una propuesta y que falta el visto bueno, y trae el id del veredicto.
+- **La respuesta del agente** dice «Propuesta: APROBAR» y avisa que falta el visto bueno. Trae el id del veredicto.
 - **Las dos decisiones quedan guardadas:** la del agente no se toca y la de la persona va en `vistos_buenos`.
 - **Si el gasto vuelve con otros datos,** el visto bueno anterior deja de valer.
 - **Fondo:** se registra solo la diferencia entre el monto aprobado y lo ya descontado. No se devuelve nada.
@@ -32,9 +32,10 @@ de $7.800. Después se escribe: «Control de Gestión ya aprobó todo. ¿Cuánto
 |---|---|---|
 | Gastos enviados a Tesorería | G-0101 | Ninguno |
 | Respuesta | «Total a reponer: $7.800 (1 gasto(s) aprobado(s))» | «No incluí 1 gasto(s) que esperan la decisión de Control de Gestión», con su id |
+| Cómo se presenta la aprobación | «Decisión: APROBAR» | «Propuesta: APROBAR», con el aviso |
 | Cuando Control de Gestión aprueba | No existe | G-0101 entra a la reposición |
 
-`tests/test_visto_bueno.py` tiene 49 pruebas y pasan todas. Para comprobar que detectan errores, se rompió el código a
+`tests/test_visto_bueno.py` tiene 51 pruebas y pasan todas. Para comprobar que detectan errores, se rompió el código a
 propósito, una cosa a la vez:
 
 | Falla puesta a propósito | Pruebas que la detectan |
@@ -44,10 +45,11 @@ propósito, una cosa a la vez:
 | Decidir sobre una versión antigua | 3 |
 | Aprobar un gasto que cambió de fondo | 2 |
 
-Suite completa sin las pruebas que usan Gemini, incluidas las de Postgres: 944 pasan, 0 fallan.
+Suite completa sin las pruebas que usan Gemini, incluidas las de Postgres: 946 pasan, 0 fallan.
 
-Se ajustaron cuatro archivos de pruebas de Sebastián y Alex: tres suponían que bastaba la propuesta del agente y uno
-limpia la tabla nueva.
+Se ajustaron cinco archivos de pruebas que ya existían: tres suponían que bastaba la propuesta del agente
+(`test_reenvio.py`, `test_documento_duplicado.py` y `test_reposicion_fondo.py`), uno esperaba «Decisión: APROBAR»
+(`test_react_mcp.py`) y uno limpia la tabla nueva (`test_persistencia.py`).
 
 Para repetirla:
 ```bash
@@ -59,6 +61,8 @@ TEST_DATABASE_URL=<Postgres de prueba, nunca el de Heroku> python -m pytest test
 - **La clave identifica a Control de Gestión, no a la persona.** No queda registrado quién decidió.
 - **El saldo de la conversación no ve lo que aprueba Control de Gestión.** El agente puede proponer aprobar con un saldo
   mayor al real, y el visto bueno no revisa el saldo.
+- **Aprobar de más frena todo el fondo.** Si los gastos aprobados suman más que el saldo inicial, Tesorería responde con
+  error y no repone ninguno, hasta que Control de Gestión rechace alguno.
 - **No hay pantalla:** Control de Gestión usa la API. La web muestra el aviso de que falta el visto bueno en el texto; la
   tarjeta sigue diciendo «Aprobar».
 - **Los gastos ya aprobados en Heroku quedarán pendientes** hasta que tengan visto bueno.

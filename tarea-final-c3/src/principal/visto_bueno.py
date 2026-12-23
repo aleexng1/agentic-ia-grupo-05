@@ -129,7 +129,11 @@ def decidir(id_veredicto: str, decision: str, motivo: str, canal: str) -> dict:
         (fondo_original,) = conexion.execute(
             "SELECT id_fondo FROM versiones_veredicto WHERE id_gasto = %s ORDER BY orden LIMIT 1", (id_gasto,)
         ).fetchone()
-        previos = _filas(conexion.execute("SELECT * FROM vistos_buenos WHERE id_gasto = %s ORDER BY orden", (id_gasto,)))
+        # Solo los de versiones que siguen en el registro: si se reinició, un id reutilizado no hereda descuentos.
+        previos = _filas(conexion.execute(
+            "SELECT vistos_buenos.* FROM vistos_buenos JOIN versiones_veredicto USING (id_veredicto) "
+            "WHERE versiones_veredicto.id_gasto = %s ORDER BY vistos_buenos.orden", (id_gasto,)
+        ))
         nueva = preparar(version, ultima, decision, motivo, canal, previos, fondo_original)
         vigente = next((p for p in reversed(previos) if p["id_veredicto"] == id_veredicto), None)
         operacion = "sin_cambios"

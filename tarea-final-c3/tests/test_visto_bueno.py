@@ -11,7 +11,7 @@ from api import visto_bueno as ruta
 from api.app import app
 from src.comun import registro
 from src.comun.seguridad import ACCIONES_PERMITIDAS, CLAVES_POR_CANAL
-from src.principal import visto_bueno
+from src.principal import registro_veredictos, visto_bueno
 from src.principal.flujos import reposicion_fondo
 from src.principal.visto_bueno import NoExiste, NoSePuede, preparar, separar_para_reposicion
 from tests.test_grafo import filas, ruta_fija  # noqa: F401
@@ -206,7 +206,7 @@ def test_veredicto_inexistente_o_antiguo(pedir, id_veredicto, codigo):
     assert respuesta.status_code == codigo and guardadas == []
 
 
-@pytest.mark.parametrize("cuerpo", [{"decision": "observar"}, {"motivo": ""}, {"motivo": "x" * 501}])
+@pytest.mark.parametrize("cuerpo", [{"decision": "observar"}, {"motivo": ""}, {"motivo": "   "}, {"motivo": "x" * 501}])
 def test_decision_o_motivo_no_validos(pedir, cuerpo):
     respuesta, guardadas = pedir("clave-revisor", **cuerpo)
     assert respuesta.status_code == 422 and guardadas == []
@@ -231,7 +231,8 @@ def test_lo_aprobado_se_presenta_como_propuesta(revisar_gasto, monkeypatch):  # 
     monkeypatch.setattr(revisar_gasto, "obtener_llm", lambda: LLMFalso(pasos))
     salida = revisar_gasto.revisar_caso(revisar_gasto.construir_agente(), turno["mensaje"], "hilo-d", turno["gasto"])
     assert salida["veredicto"]["decision"] == "aprobar"
-    assert "Es una propuesta: falta el visto bueno de Control de Gestión" in salida["respuesta"]
+    assert salida["respuesta"].startswith("Propuesta: APROBAR")
+    assert "Falta el visto bueno de Control de Gestión" in salida["respuesta"] and "Decisión:" not in salida["respuesta"]
 
 
 # --- El recorrido completo, con la base ---
@@ -319,6 +320,14 @@ def test_un_aprobado_antiguo_queda_pendiente_y_no_se_inventa_el_descuento(base_l
     (_, (pendiente,)) = reposicion_fondo.leer_gastos("FR-001")
     assert _aprobar(pendiente["id_veredicto"])["visto_bueno"]["total_descontado"] is None
     assert reponer()[1] == ["G-0101"]
+
+
+@requiere_postgres
+def test_si_se_reinicia_el_registro_un_id_reutilizado_no_hereda_descuentos(enviar):  # noqa: F811
+    _aprobar(enviar(monto=45_000)[0]["id_veredicto"])
+    registro_veredictos.reiniciar_registro()
+    nuevo, _ = enviar(hilo="hilo-nuevo")
+    assert _aprobar(nuevo["id_veredicto"])["visto_bueno"]["total_descontado"] == MONTO
 
 
 @requiere_postgres

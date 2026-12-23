@@ -734,7 +734,9 @@ primera versión, sin cambiar sus otros datos. No borra nada y es idempotente.
 Código: `src/principal/visto_bueno.py` y `api/visto_bueno.py`. Pruebas: `tests/test_visto_bueno.py`.
 
 El agente **propone**; una persona de Control de Gestión **decide**. Sin su aprobación, el gasto no entra a la
-reposición (§12). No es una herramienta del LLM: decir por chat que alguien aprobó no cambia nada.
+reposición (§12). No es una herramienta del LLM: decir por chat que alguien aprobó no cambia nada. En el
+chat, un «aprobar» se presenta como «Propuesta: APROBAR» y avisa que falta el visto bueno; observar y rechazar siguen
+como «Decisión: …».
 
 ### `POST /visto-bueno/{id_veredicto}` (exige la clave del canal `revisor`, §6)
 ```json

@@ -6,10 +6,10 @@ La clave la revisa el middleware (src/comun/seguridad.py), que deja el canal en 
 clave válida de otro canal no alcanza: aquí se exige el canal «revisor».
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, StringConstraints
 
 from src.comun.errores import traducir_error
 from src.comun.registro import obtener_registro
@@ -25,7 +25,7 @@ router = APIRouter()
 
 class SolicitudVistoBueno(BaseModel):
     decision: Literal["aprobar", "rechazar"]
-    motivo: str = Field(min_length=1, max_length=500)
+    motivo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 def exigir_canal_revisor(request: Request) -> str:
