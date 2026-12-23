@@ -84,6 +84,19 @@ def test_se_guardan_las_dos_versiones_y_el_registro_muestra_la_ultima(enviar):
 
 
 @requiere_postgres
+def test_leer_una_version_por_su_id_y_la_mas_reciente(enviar):
+    original, _ = enviar()
+    cambiado, _ = enviar(monto=45_000)
+    enviar(id="G-0102")
+    primera, segunda, _ = _versiones()
+    assert registro_veredictos.leer_version(original["id_veredicto"]) == primera
+    assert registro_veredictos.leer_ultima_version("G-0101") == segunda
+    assert segunda["id_veredicto"] == cambiado["id_veredicto"]
+    assert registro_veredictos.leer_version("V-no-existe") is None
+    assert registro_veredictos.leer_ultima_version("G-no-existe") is None
+
+
+@requiere_postgres
 def test_reenviarlo_no_lo_libera_ni_con_los_datos_originales(enviar):
     enviar()
     cambiado, _ = enviar(monto=45_000)

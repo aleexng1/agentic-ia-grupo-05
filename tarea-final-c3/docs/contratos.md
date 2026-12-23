@@ -715,8 +715,11 @@ Si falta alguno de los tres datos, no se puede comparar y no se supone.
 **Fondo.** Reenviar no descuenta ni devuelve. RG-08 se revisa por la diferencia entre el monto nuevo y lo ya descontado.
 
 **Para la decisión humana (punto d, Matías):**
-- se decide sobre un `id_veredicto`, y solo si es el de `veredictos` para ese gasto (el más reciente);
+- `leer_version(id_veredicto)` y `leer_ultima_version(id_gasto)` devuelven un `dict` con las columnas de arriba, o `None`
+  si no existe. `leer_registro()` trae el último veredicto de todos los gastos;
+- se decide sobre un `id_veredicto`, y solo si es el de `leer_ultima_version` para ese gasto;
 - la diferencia por descontar es `monto - monto_descontado`; si es negativa, no se devuelve nada;
+- si el gasto cambió de fondo, `monto_descontado` se descontó del fondo anterior: esa resta no sirve;
 - con `monto_descontado` en `NULL`, no se supone un monto.
 
 **Migración:** al primer uso se crean la tabla y las columnas. Los veredictos anteriores reciben un `id_veredicto` y su

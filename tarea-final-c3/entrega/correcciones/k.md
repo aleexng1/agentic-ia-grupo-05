@@ -46,6 +46,8 @@ aprobar**, así que lo que observa es el control. Es el mismo archivo en las dos
 | Dos envíos a la vez: el registro no acepta el segundo «aprobar» | Lo acepta | Lo impide |
 | **Total** | **19 fallan** | **19 pasan** |
 
+Después se agregó una prueba más, para las dos lecturas que usa el punto d (`leer_version` y `leer_ultima_version`). Con ella son 20.
+
 Para repetirla:
 ```bash
 TEST_DATABASE_URL=<Postgres de prueba, nunca el de Heroku> python -m pytest tests/test_reenvio.py
@@ -61,4 +63,6 @@ TEST_DATABASE_URL=<Postgres de prueba, nunca el de Heroku> python -m pytest test
 - **Otros campos no cuentan como cambio:** glosa, política y categoría declaradas, patente, OT, cargo o visto bueno. Si
   cambian la decisión, queda una versión nueva, pero no se observa por eso.
 - **El saldo es por conversación** (`docs/contratos.md` §9). En otra conversación, el saldo se revisa por el monto completo.
+- **El agente no verá en la conversación lo que descuente Control de Gestión:** eso quedará en Postgres y el saldo del
+  agente vive en cada conversación. Puede proponer aprobar con un saldo mayor al real.
 - **Un id nuevo evita este control.** Para el mismo documento, lo cubre el [punto j](j.md).

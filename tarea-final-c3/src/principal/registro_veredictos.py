@@ -140,9 +140,10 @@ def _igual(uno, otro) -> bool:
     return str(uno).casefold() == str(otro).casefold()
 
 
-def _ultima_version(conexion, id_gasto: str) -> dict | None:
+def _version(conexion, columna: str, valor: str) -> dict | None:
+    """La versión más reciente con ese valor en `columna` (id_gasto o id_veredicto), o None."""
     cursor = conexion.execute(
-        "SELECT * FROM versiones_veredicto WHERE id_gasto = %s ORDER BY orden DESC LIMIT 1", (id_gasto,)
+        f"SELECT * FROM versiones_veredicto WHERE {columna} = %s ORDER BY orden DESC LIMIT 1", (valor,)
     )
     fila = cursor.fetchone()
     return dict(zip([columna.name for columna in cursor.description], fila)) if fila else None
@@ -204,7 +205,7 @@ def revisar_controles(gasto: Gasto, documento: dict | None = None) -> dict | Non
     """Dice si este gasto debe quedar en «observar» por ser un reenvío (punto k) o repetir un documento (punto j)."""
     with conectar_postgres() as conexion:
         _preparar_tabla(conexion)
-        previa = _ultima_version(conexion, gasto["id"])
+        previa = _version(conexion, "id_gasto", gasto["id"])
         return _controles(conexion, previa, gasto, _datos(gasto, documento, previa))
 
 
@@ -256,7 +257,7 @@ def registrar_veredicto(gasto: Gasto, veredicto: Veredicto, origen: dict | None 
     with conectar_postgres() as conexion:
         _preparar_tabla(conexion)
         antes = _foto(conexion, gasto["id"])
-        previa = _ultima_version(conexion, gasto["id"])
+        previa = _version(conexion, "id_gasto", gasto["id"])
         nueva |= _datos(gasto, documento, previa)
         control = _controles(conexion, previa, gasto, nueva)
         if control and nueva["decision"] == "aprobar":
@@ -316,6 +317,20 @@ def registrar_veredicto(gasto: Gasto, veredicto: Veredicto, origen: dict | None 
         "antes": antes,
         "despues": despues,
     }
+
+
+def leer_version(id_veredicto: str) -> dict | None:
+    """La versión con ese id_veredicto (columnas en docs/contratos.md §15), o None si no existe."""
+    with conectar_postgres() as conexion:
+        _preparar_tabla(conexion)
+        return _version(conexion, "id_veredicto", id_veredicto)
+
+
+def leer_ultima_version(id_gasto: str) -> dict | None:
+    """La versión más reciente de ese gasto, o None si no tiene veredicto."""
+    with conectar_postgres() as conexion:
+        _preparar_tabla(conexion)
+        return _version(conexion, "id_gasto", id_gasto)
 
 
 def leer_registro() -> list[dict]:
