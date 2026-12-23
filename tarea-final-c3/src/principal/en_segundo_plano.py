@@ -130,6 +130,10 @@ def detalle_sin_veredicto(resultado: dict, id_ejecucion: str, tope_seg: float) -
 
 def detalle_de_falla(error: Exception, id_ejecucion: str) -> str:
     """Mensaje para una ejecución que falló sin salida (ErrorDeEjecucion del grafo)."""
+    return _con_id(_diagnostico_de_falla(error), id_ejecucion)
+
+
+def _diagnostico_de_falla(error: Exception) -> str:
     mensaje = str(error).rstrip(".")
     ruta = getattr(error, "ruta", None)
     if getattr(error, "etapa", None) == "router":
@@ -137,17 +141,17 @@ def detalle_de_falla(error: Exception, id_ejecucion: str) -> str:
         probados = getattr(error, "modelos", [])
         quienes = ("ni el modelo principal ni el de respaldo respondieron" if "respaldo" in probados
                    else "el modelo principal no respondió y no hay MODELO_RESPALDO")
-        return _con_id(f"No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque "
-                       f"{quienes}. {mensaje}. No se ejecutó ningún flujo ni se registró ningún gasto.", id_ejecucion)
+        return (f"No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque "
+                f"{quienes}. {mensaje}. No se ejecutó ningún flujo ni se registró ningún gasto.")
     if getattr(error, "del_modelo", False):
         # Falló Gemini (router, ReAct o lectura): ningún paso llegó a registrar.
         if ruta == "revisar_gasto":
-            return _con_id(f"{REVISION}: el modelo no respondió. {mensaje}. {NO_REGISTRADO}", id_ejecucion)
-        return _con_id(f"No se pudo completar la solicitud: el modelo no respondió. {mensaje}.", id_ejecucion)
+            return f"{REVISION}: el modelo no respondió. {mensaje}. {NO_REGISTRADO}"
+        return f"No se pudo completar la solicitud: el modelo no respondió. {mensaje}."
     if ruta == "revisar_gasto":
         mensaje = mensaje.removeprefix("No se pudo completar la consulta: ")
-        return _con_id(f"{REVISION}: {mensaje}. No se entregó ningún veredicto.", id_ejecucion)
-    return _con_id(f"{mensaje}.", id_ejecucion)
+        return f"{REVISION}: {mensaje}. No se entregó ningún veredicto."
+    return f"{mensaje}."
 
 
 def _ahora() -> str:
@@ -198,7 +202,8 @@ def _trabajar(turno: modulo_grafo.TurnoValidado, imagen, limite: float, temporiz
         if not _terminar(id_ejecucion, resultado.get("estado_final", "error"), resultado=resultado, detail=detail):
             _REGISTRO.warning("ejecución %s · terminó después del tope: se descarta su resultado", id_ejecucion)
     except modulo_grafo.ErrorDeEjecucion as error:
-        _terminar(id_ejecucion, "error", detail=detalle_de_falla(error, id_ejecucion))
+        diagnostico = modulo_grafo.presentar_falla_gemini(error, _diagnostico_de_falla(error))
+        _terminar(id_ejecucion, "error", detail=_con_id(diagnostico, id_ejecucion))
     except router.MensajeInvalido as error:
         _terminar(id_ejecucion, "error", detail=str(error))
     except NotImplementedError as error:

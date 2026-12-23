@@ -85,4 +85,4 @@ def test_al_quitar_la_pausa_vuelve_a_responder(cliente, ruta_fija, filas, monkey
     monkeypatch.setenv(VARIABLE, "1")
     assert MENSAJE_PAUSA in preguntar()
     monkeypatch.setenv(VARIABLE, "0")
-    assert preguntar() == RESPUESTA
+    assert preguntar() == f"{RESPUESTA}\n\n{modulo_grafo.IDENTIDAD_ASISTENTE}"

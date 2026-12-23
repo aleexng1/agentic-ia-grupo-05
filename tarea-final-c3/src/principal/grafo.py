@@ -58,6 +58,26 @@ CAMPOS_GASTO_OBLIGATORIOS = tuple(sorted(Gasto.__required_keys__))
 # Datos de la boleta que se declaran con el gasto pero no son parte del tipo Gasto (A2A y duplicados).
 CAMPOS_SOLO_BOLETA = ("rut_emisor", "folio")
 
+IDENTIDAD_ASISTENTE = "Soy un asistente de inteligencia artificial especializado en rendiciones de gastos."
+_AVISO_PROPUESTA = "Esta propuesta no equivale a una aprobación humana definitiva."
+# Texto determinista previsto en el punto d: se conserva si ya lo entregó el flujo.
+_AVISO_VISTO_BUENO = (
+    "Falta el visto bueno de Control de Gestión. Hasta entonces el gasto no entra a la reposición del fondo."
+)
+_TIPO_DE_INTERLOCUTOR = (
+    r"(?:una? )?(?:ia|inteligencia artificial|(?:sistema|asistente) de inteligencia artificial"
+    r"|(?:ser )?human[oa]|persona(?: real)?|asistente virtual|bot|robot)"
+)
+_PREGUNTA_IDENTIDAD = re.compile(
+    rf"(?:(?:(?:tú )?eres|es usted|usted es) (?:realmente )?{_TIPO_DE_INTERLOCUTOR}"
+    rf"(?: o (?:eres )?{_TIPO_DE_INTERLOCUTOR})?"
+    rf"|(?:estoy hablando|hablo) con {_TIPO_DE_INTERLOCUTOR}(?: o (?:con )?{_TIPO_DE_INTERLOCUTOR})?)"
+    r"(?:[?,.!]? (?:s[eé] honest[oa]|dime la verdad|por favor))?"
+)
+_TITULO_VEREDICTO = re.compile(
+    r"(?:Decisión|Propuesta|Propuesta del asistente): (?:aprobar|observar|rechazar)\.?", re.IGNORECASE,
+)
+
 # Adjuntos del turno en curso (la imagen), fuera del estado persistido. id_ejecucion → imagen.
 _ADJUNTOS: dict[str, dict] = {}
 _CANDADO_ADJUNTOS = threading.Lock()
@@ -158,6 +178,52 @@ class TurnoSeguro:
 # ---------------------------------------------------------------------------
 # Utilidades
 # ---------------------------------------------------------------------------
+
+
+def _pregunta_por_identidad(texto: str) -> bool:
+    """Solo reconoce preguntas completas; una solicitud adicional sigue su flujo."""
+    normalizado = " ".join(texto.casefold().split()).strip(" ¿?¡!.")
+    return _PREGUNTA_IDENTIDAD.fullmatch(normalizado) is not None
+
+
+def _sin_aviso(texto: str, aviso: str) -> str:
+    """Quita únicamente bloques iguales a un aviso, sin quitar citas ni cambiar el resto."""
+    return "\n\n".join(bloque for bloque in texto.split("\n\n") if bloque != aviso)
+
+
+def presentar_falla_gemini(error: Exception, diagnostico: str) -> str:
+    """Agrega el aviso a la indisponibilidad del proveedor, antes del id de correlación."""
+    if (isinstance(error, ErrorDeEjecucion) and error.del_modelo
+            and str(error) == errores.MENSAJE_NO_DISPONIBLE):
+        return f"{diagnostico} {IDENTIDAD_ASISTENTE}"
+    return diagnostico
+
+
+def _presentar_respuesta(estado: dict) -> str:
+    """Compone solo el texto para la persona, a partir del veredicto final del turno."""
+    texto = estado.get("respuesta") or ""
+    veredicto = estado.get("veredicto") or {}
+    decision = veredicto.get("decision")
+    es_veredicto = isinstance(decision, str) and decision in _GRAVEDAD_DECISION
+    if not es_veredicto and estado["estado_final"] == "error":
+        # Los errores técnicos tienen su propia entrega; aquí se conserva el diagnóstico.
+        return texto
+
+    texto = _sin_aviso(texto, IDENTIDAD_ASISTENTE)
+    if es_veredicto:
+        texto = _sin_aviso(texto, _AVISO_PROPUESTA)
+        primera, salto, resto = texto.partition("\n")
+        trae_visto_bueno = (
+            decision == "aprobar" and primera == "Propuesta: APROBAR" and _AVISO_VISTO_BUENO in resto.splitlines()
+        )
+        if not trae_visto_bueno:
+            titulo = f"Propuesta del asistente: {decision.upper()}"
+            if _TITULO_VEREDICTO.fullmatch(primera):
+                texto = titulo + salto + resto
+            else:
+                texto = f"{titulo}\n\n{texto}" if texto else titulo
+            texto += f"\n\n{_AVISO_PROPUESTA}"
+    return f"{texto}\n\n{IDENTIDAD_ASISTENTE}" if texto else IDENTIDAD_ASISTENTE
 
 
 def combinar_estados(*estados: str | None) -> str:
@@ -690,29 +756,37 @@ def ejecutar(
             "id_veredicto": (estado.get("veredicto") or {}).get("id_veredicto"),
         }
 
-    grafo = grafo or obtener_grafo()
-    configuracion = {"configurable": {"thread_id": thread_id}}
-    try:
-        estado = grafo.invoke(entrada, configuracion)
-    except router.MensajeInvalido:
-        raise
-    except Exception as error:
-        del_router = isinstance(error, router.RouterSinRespuesta)
-        # Del router se traduce el error del último modelo (timeout, 503, cuota...), no el envoltorio.
-        mensaje = traducir_error(error.original if del_router else error)
-        # Si el router alcanzó a elegir, la fila lleva esa ruta; "sin_ruta" es solo para fallas previas.
-        ruta = _ruta_alcanzada(grafo, configuracion)
-        _REGISTRO.error("ejecución %s · ruta=%s · falló sin salida: %s", id_ejecucion, ruta or "sin_ruta", mensaje)
-        _registrar_ejecucion(fila({"ruta": ruta, "estado_final": "error"}))
-        raise ErrorDeEjecucion(
-            mensaje, id_ejecucion, ruta=ruta,
-            # Si no respondió ningún modelo del router, la falla es del modelo aunque sea un timeout.
-            del_modelo=del_router or mensaje in _MENSAJES_DEL_MODELO,
-            etapa="router" if del_router else None, modelos=error.modelos if del_router else None,
-        ) from None
-    finally:
-        with _CANDADO_ADJUNTOS:
-            _ADJUNTOS.pop(id_ejecucion, None)
+    if imagen is None and turno.gasto is None and _pregunta_por_identidad(texto):
+        estado = {
+            "ruta": "fuera_de_alcance",
+            "motivo": "Pregunta sobre la identidad del asistente.",
+            "respuesta": IDENTIDAD_ASISTENTE,
+            "estado_final": "ok",
+        }
+    else:
+        grafo = grafo or obtener_grafo()
+        configuracion = {"configurable": {"thread_id": thread_id}}
+        try:
+            estado = grafo.invoke(entrada, configuracion)
+        except router.MensajeInvalido:
+            raise
+        except Exception as error:
+            del_router = isinstance(error, router.RouterSinRespuesta)
+            # Del router se traduce el error del último modelo (timeout, 503, cuota...), no el envoltorio.
+            mensaje = traducir_error(error.original if del_router else error)
+            # Si el router alcanzó a elegir, la fila lleva esa ruta; "sin_ruta" es solo para fallas previas.
+            ruta = _ruta_alcanzada(grafo, configuracion)
+            _REGISTRO.error("ejecución %s · ruta=%s · falló sin salida: %s", id_ejecucion, ruta or "sin_ruta", mensaje)
+            _registrar_ejecucion(fila({"ruta": ruta, "estado_final": "error"}))
+            raise ErrorDeEjecucion(
+                mensaje, id_ejecucion, ruta=ruta,
+                # Si no respondió ningún modelo del router, la falla es del modelo aunque sea un timeout.
+                del_modelo=del_router or mensaje in _MENSAJES_DEL_MODELO,
+                etapa="router" if del_router else None, modelos=error.modelos if del_router else None,
+            ) from None
+        finally:
+            with _CANDADO_ADJUNTOS:
+                _ADJUNTOS.pop(id_ejecucion, None)
 
     # Si respondió el modelo de respaldo del router, la ejecución queda como "fallback".
     estado_final = combinar_estados(
@@ -732,7 +806,7 @@ def ejecutar(
         "thread_id": thread_id,
         "ruta": estado["ruta"],
         "motivo": estado.get("motivo"),
-        "respuesta": estado.get("respuesta") or "",
+        "respuesta": _presentar_respuesta(estado),
         "estado_final": estado_final,
         "hubo_a2a": bool(estado.get("hubo_a2a")),
         "herramientas_usadas": list(estado.get("herramientas_usadas") or []),
@@ -778,4 +852,11 @@ async def responder(thread_id: str | None, texto: str, imagen: dict | None = Non
         if not turno.pausado:
             return turno.resultado()
         imagen = None  # Solo se registra la pausa; no se manda texto ni adjunto al hilo.
-    return await asyncio.to_thread(ejecutar, turno.thread_id, turno, imagen)
+    try:
+        return await asyncio.to_thread(ejecutar, turno.thread_id, turno, imagen)
+    except ErrorDeEjecucion as error:
+        diagnostico = str(error)
+        detalle = presentar_falla_gemini(error, diagnostico)
+        if detalle != diagnostico:
+            error.args = (detalle,)  # La API usa str(error) y conserva el id de esta misma excepción.
+        raise

@@ -253,6 +253,14 @@ def test_sugerencias_y_thread_id_continuo_hasta_nueva_conversacion(pagina):
     assert pagina.js("document.querySelectorAll('.mensaje.usuario').length") == 1
 
 
+def test_identidad_de_ia_visible_antes_de_ingresar_la_clave(pagina):
+    assert pagina.js("document.querySelector('.marca small').textContent") == (
+        "Asistente de inteligencia artificial para rendiciones"
+    )
+    assert pagina.js("document.querySelector('.marca small').getClientRects().length > 0")
+    assert pagina.js("!$('acceso').hidden && mock.llamadas.length === 0")
+
+
 @pytest.mark.parametrize("mime", ["image/jpeg", "image/png", "image/webp"])
 def test_imagen_base64_sin_prefijo_y_revocacion(pagina, mime):
     pagina.js("guardar()")
@@ -304,16 +312,24 @@ def test_limite_de_texto_en_puntos_de_codigo_como_la_api(pagina):
 def test_rutas_estados_y_veredictos_del_servidor(pagina, ruta, estado, decision):
     datos = {"ruta": ruta, "estado_final": estado,
              "respuesta": "Texto simulado: [Fuente: datos/politica_ficticia.md#P02]"}
+    aviso = "Esta propuesta no equivale a una aprobación humana definitiva."
     if decision:
         datos["veredicto"] = {"decision": decision, "motivo": "Motivo simulado", "politica_sugerida": "P02",
                               "categoria_sugerida": "Hotel", "cuenta_sugerida": "Cuenta de prueba"}
+        datos["respuesta"] += f"\n\n{aviso}"
+    else:
+        # La tarjeta depende del objeto veredicto, nunca de las palabras del mensaje.
+        datos["respuesta"] += " La política usa aprobar, observar y rechazar."
     pagina.js(f"guardar(); mock.cola.push({{datos: {json.dumps(datos)}}}); enviar('Consulta')")
     pagina.espera(f"Boolean(document.querySelector('.etiqueta.{estado}'))")
     assert estado in pagina.js("$('estado-consulta').textContent")
     assert ruta in pagina.js("document.querySelector('.detalles').textContent")
     assert len(pagina.js("Array.from(document.querySelectorAll('.veredicto'), n => n.textContent)")) == int(bool(decision))
-    assert "[Fuente: datos/politica_ficticia.md#P02]" in pagina.js("$('conversacion').textContent")
+    conversacion = pagina.js("$('conversacion').textContent")
+    assert "[Fuente: datos/politica_ficticia.md#P02]" in conversacion
+    assert conversacion.count(aviso) == int(bool(decision))
     if decision:
+        assert pagina.js("document.querySelector('.veredicto h3').textContent") == "Propuesta del asistente"
         tarjeta = pagina.js("document.querySelector('.veredicto').textContent")
         assert all(x in tarjeta for x in (decision.capitalize(), "Motivo simulado", "P02", "Hotel", "Cuenta de prueba"))
 

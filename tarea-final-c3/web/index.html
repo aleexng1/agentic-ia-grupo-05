@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#112c43">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-MXTugXBafk4s5zcz/mKi+QAjsyTjpwwlFmz+2NvlPPU='; style-src 'sha256-WHNi7fao1yJiocnKRLlgXIl40rhr8v62xQBfpsrmiQQ='; connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-k2XIhQiq7Aa99/CroE2nfnM79fJ7LRDX2t32eF8R1iQ='; style-src 'sha256-WHNi7fao1yJiocnKRLlgXIl40rhr8v62xQBfpsrmiQQ='; connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
   <title>Rendiciones IA · Comercial Los Alerces SpA</title>
   <style>
     :root {
@@ -170,7 +170,7 @@
   <header class="barra-superior">
     <div class="marca">
       <div class="marca-icono" aria-hidden="true">≋</div>
-      <div>Rendiciones IA<small>Asistente inteligente de gastos</small></div>
+      <div>Rendiciones IA<small>Asistente de inteligencia artificial para rendiciones</small></div>
     </div>
     <div class="estado-global" id="acceso-chip"><span class="punto" aria-hidden="true"></span><span id="estado-global" role="status">Sin clave cargada</span></div>
   </header>
@@ -658,7 +658,7 @@
       if (datos.veredicto) {
         const v = datos.veredicto;
         const tarjeta = nodo("section", "", "veredicto");
-        tarjeta.append(nodo("h3", "Veredicto"), nodo("span", DECISIONES[v.decision], `etiqueta ${v.decision}`),
+        tarjeta.append(nodo("h3", "Propuesta del asistente"), nodo("span", DECISIONES[v.decision], `etiqueta ${v.decision}`),
           campos([["Motivo", v.motivo || "No informado"], ["Política sugerida", v.politica_sugerida || "No informada"],
             ["Categoría sugerida", v.categoria_sugerida || "No informada"], ["Cuenta sugerida", v.cuenta_sugerida || "No informada"]]));
         mensaje.append(tarjeta);

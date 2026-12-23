@@ -25,7 +25,9 @@ def test_responde_en_la_misma_solicitud(cliente, ruta_fija, filas, cabeceras):
     respuesta = cliente.post(RUTA, json=HOLA, headers=cabeceras)
     assert respuesta.status_code == 200
     datos = respuesta.json()
-    assert datos["choices"][0]["message"] == {"role": "assistant", "content": RESPUESTA}
+    assert datos["choices"][0]["message"] == {
+        "role": "assistant", "content": f"{RESPUESTA}\n\n{modulo_grafo.IDENTIDAD_ASISTENTE}",
+    }
     assert datos["agente"]["estado_final"] == "ok" and datos["agente"]["ruta"] == "fuera_de_alcance"
     assert filas[0]["id_ejecucion"] == datos["id"]  # queda registrada igual que /chat
 
@@ -77,7 +79,9 @@ def test_si_demora_manda_latidos_y_el_json_sigue_siendo_valido(cliente, ruta_fij
     monkeypatch.setattr(modulo_grafo, "ejecutar", lambda *a, **k: (time.sleep(0.6), original(*a, **k))[1])
     respuesta = cliente.post(RUTA, json=HOLA, headers=BEARER)
     assert respuesta.text.startswith("  ")  # más de un latido
-    assert json.loads(respuesta.text)["choices"][0]["message"]["content"] == RESPUESTA
+    assert json.loads(respuesta.text)["choices"][0]["message"]["content"] == (
+        f"{RESPUESTA}\n\n{modulo_grafo.IDENTIDAD_ASISTENTE}"
+    )
 
 
 def test_una_falla_se_dice_y_no_se_inventa(cliente, filas, monkeypatch):
