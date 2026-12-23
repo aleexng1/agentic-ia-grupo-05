@@ -208,7 +208,7 @@ def test_fila_de_ejecucion_tiene_las_columnas_del_contrato(ruta_fija, filas):
     ruta_fija("fuera_de_alcance")
     _ejecutar("hola")
     assert set(filas[0]) == {"id_ejecucion", "fecha", "ruta", "pasos", "herramientas_usadas", "hubo_a2a",
-                             "estado_final", "duracion_ms", "modelo", "version", "canal"}
+                             "estado_final", "duracion_ms", "modelo", "version", "canal", "id_veredicto"}
 
 
 def test_registro_sin_implementar_no_rompe_el_chat(ruta_fija, monkeypatch, caplog):

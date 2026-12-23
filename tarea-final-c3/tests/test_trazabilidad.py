@@ -164,5 +164,8 @@ def test_la_migracion_conserva_las_filas_viejas(base_limpia):  # noqa: F811
         registro_veredictos.leer_registro()
     with registro.conectar_postgres() as conexion:
         despues = [conexion.execute(f"SELECT * FROM {t}").fetchone() for t in ("ejecuciones", "veredictos")]
-    assert despues[0] == antes[0] + (None,) * 3
-    assert despues[1] == antes[1] + (None,) * 4
+    assert despues[0] == antes[0] + (None,) * 4
+    # De las columnas nuevas de un veredicto, solo se llena su id (punto k).
+    originales = len(antes[1])
+    assert despues[1][:originales] == antes[1]
+    assert [valor for valor in despues[1][originales:] if valor is not None] == [despues[1][originales + 4]]

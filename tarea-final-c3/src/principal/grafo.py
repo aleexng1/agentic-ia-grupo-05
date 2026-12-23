@@ -599,6 +599,7 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
             ),
             "version": version_app(),
             "canal": canal,
+            "id_veredicto": (estado.get("veredicto") or {}).get("id_veredicto"),
         }
 
     grafo = grafo or obtener_grafo()

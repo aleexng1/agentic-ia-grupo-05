@@ -52,8 +52,8 @@ TEST_DATABASE_URL=<Postgres de prueba, nunca el de Heroku> python -m pytest test
 ```
 
 ## 5. Riesgo que queda
-- **Hay una sola fila por gasto.** Si se reenvía, el veredicto nuevo reemplaza al anterior y a su ejecución. Lo
-  corrige el punto k. Si el veredicto es idéntico, la fila conserva la primera ejecución.
+- **Había una sola fila por gasto**, así que un reenvío reemplazaba el veredicto anterior y su ejecución. Lo corrige
+  el [punto k](k.md).
 - **La versión depende de Heroku.** Hay que activar `runtime-dyno-metadata` antes de desplegar; sin eso queda vacía.
 - **El modelo del juez no se guarda.** Si el juez usó el respaldo y el revisor no, solo se nota en
   `estado_final = fallback`.

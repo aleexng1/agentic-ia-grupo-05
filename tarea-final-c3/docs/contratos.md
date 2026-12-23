@@ -102,7 +102,7 @@ Respuesta completa (el `200` síncrono, y el `resultado` de `GET /registro/{id}`
   "pasos": 4
 }
 ```
-En la ruta `revisar_gasto` se agrega `"veredicto": {Veredicto}` (§4) cuando lo hay y, si hubo
+En la ruta `revisar_gasto` se agrega `"veredicto": {Veredicto}` (§4) cuando lo hay, con su `id_veredicto` (§15), y, si hubo
 boleta, `"verificacion"` (lo que devolvió `delegar_verificador`, §5). En `reposicion_fondo` se agrega
 `"reposicion"`: la solicitud de Tesorería ya revisada, o el motivo si no se pudo (§12). Si el turno terminó en
 `"error"` sin veredicto y alguna herramienta del ReAct falló (y no se recuperó después), se agrega
@@ -256,7 +256,10 @@ Vienen de tarea-final-c1 sin cambios, salvo `Gasto.cargo`:
     `gasto.get("cargo")` devuelve `None`. Lo usa el GraphRAG. Los casos de c1 siguen válidos sin él
     (`tests/test_humo.py::test_validar_gasto_con_y_sin_cargo`).
 - `Veredicto`: `decision (aprobar|observar|rechazar), motivo, politica_sugerida, categoria_sugerida, cuenta_sugerida`.
-- `Validacion`, `Incumplimiento`, `Clasificacion`, `Fragmento`, `EstadoFondo`, `EstadoAgente`: igual que en c1.
+  El de la respuesta (§2) trae además `id_veredicto` (§15), que agrega el grafo al registrar, no el modelo.
+- `EstadoFondo`: igual que en c1, más **`descuentos: NotRequired[dict[str, int]]` (nuevo en C3, punto k)**: id del
+  gasto → monto descontado. No lo traen las conversaciones anteriores ni la respuesta del MCP (§3), y siguen valiendo.
+- `Validacion`, `Incumplimiento`, `Clasificacion`, `Fragmento`, `EstadoAgente`: igual que en c1.
 
 ---
 
@@ -386,6 +389,7 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
 | `modelo` | `TEXT` o `NULL` | `gemini-3.5-flash-lite` |
 | `version` | `TEXT` o `NULL` | `v36` |
 | `canal` | `TEXT` o `NULL` (`web`, `auditor`, `revisor`) | `auditor` |
+| `id_veredicto` | `TEXT` o `NULL` si no hubo veredicto (§15) | `V-3f2a…` |
 
 **Trazabilidad** (Curso 3, punto f; Sebastián). La tabla `veredictos` guarda las mismas tres columnas más
 `id_ejecucion`, que la une con esta: `veredictos JOIN ejecuciones USING (id_ejecucion)`.
@@ -393,7 +397,8 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
   no hubo veredicto, el que respondió en el router. `NULL` si no respondió ninguno o venció el tope global.
 - `version`: la de Heroku (`HEROKU_RELEASE_VERSION`). `NULL` si no se conoce; no se supone.
 - `canal`: según la clave usada (§6). `NULL` si no se entró por la API.
-- Un veredicto idéntico al guardado no reescribe la fila, así que conserva la ejecución original.
+- Un veredicto igual al guardado no reescribe la fila, así que conserva la ejecución original (§15). La ejecución
+  nueva se une igual por `ejecuciones.id_veredicto`.
 - **Migración:** en el primer uso después del deploy se agregan las columnas que falten, sin tocar las
   filas: las anteriores quedan en `NULL`. Es idempotente.
 
@@ -491,12 +496,12 @@ revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_l
   | Qué | Dónde vive | Alcance | Se reinicia con un deploy |
   |---|---|---|---|
   | Saldo del fondo (`EstadoAgente["fondo"]`) | Estado del ReAct, guardado por el checkpointer (Postgres) | **Por conversación (`thread_id`)**. Un hilo nuevo parte de `datos/fondos_ficticios.json`, que es lo que entrega `consultar_fondo` por MCP | No: sigue en Postgres con el mismo `thread_id` |
-  | Registro de veredictos (tabla `veredictos`) | Postgres | **Global, por id de gasto**: `insertado`, `actualizado` o `sin_cambios` | No |
+  | Registro de veredictos (tabla `veredictos`) | Postgres | **Global, por id de gasto**: `insertado`, `actualizado` o `sin_cambios`. Cada versión queda en `versiones_veredicto` (§15) | No |
 
   - En **la misma conversación**, aprobar dos veces el mismo gasto lo descuenta **una** vez:
-    `aplicar_veredicto` es idempotente con `gastos_aprobados`.
+    `aplicar_veredicto` es idempotente con `gastos_aprobados`. Con otro monto, no lo aprueba (§15).
   - En **otra conversación**, el fondo parte otra vez del saldo inicial. Si el gasto ya estaba en
-    `veredictos`, el registro dice `actualizado` y el fondo de ese hilo lo descuenta. No es un
+    `veredictos` con los mismos datos, el registro dice `sin_cambios` y el fondo de ese hilo lo descuenta. No es un
     doble descuento: son dos fondos separados. Es el diseño de c1 (RG-08, GS-26), que aísla los
     casos.
   - **Para las evidencias:**
@@ -668,3 +673,41 @@ Código: `src/comun/pausa.py`, revisado en `grafo.ejecutar` antes del router. Cu
 | `POST /chat?esperar=true` | 502 con el mensaje en `detail` |
 | `POST /v1/chat/completions` | 200 con el mensaje en `choices[0].message.content` y `agente.estado_final = "error"` |
 | `GET /health`, `GET /registro/{id}`, `GET /` | Siguen igual. La clave se exige igual que siempre |
+
+---
+
+## 15. Versiones de un veredicto (Curso 3, punto k; Sebastián)
+
+Código: `src/principal/registro_veredictos.py`. Pruebas: `tests/test_reenvio.py`.
+
+**`versiones_veredicto`** guarda una fila por cada veredicto distinto y nunca la sobrescribe. **`veredictos`** sigue con
+una fila por gasto, la del último, y suma `id_veredicto`, `control` y `monto_descontado`.
+
+| Columna | Contenido |
+|---|---|
+| `orden` | Número creciente. La versión más reciente de un gasto es la de mayor `orden` |
+| `id_veredicto` | Único, `V-<uuid>`. Sale en `veredicto.id_veredicto` de `/chat` y `/registro`, y en `ejecuciones` |
+| `id_gasto`, `id_fondo`, `monto`, `fecha_gasto`, `proveedor`, `tipo_documento` | Los datos del gasto que se comparan. **La glosa no se compara ni se guarda** |
+| `decision`, `motivo`, `politica_sugerida`, `categoria_sugerida`, `cuenta_sugerida` | El veredicto. El motivo explica por qué se observó |
+| `control` | `datos_cambiados`, `descuento_desconocido` o `NULL` |
+| `monto_descontado` | Cuánto lleva descontado del fondo ese gasto. `0`: nada. `NULL`: no se sabe |
+| `registrado_en`, `id_ejecucion`, `modelo`, `version`, `canal` | Cuándo y de dónde salió (§7) |
+
+**Gasto que vuelve.** Se compara con su última versión, desde cualquier conversación:
+- **Mismos datos:** si el veredicto también es igual, conserva su `id_veredicto`, su motivo y su ejecución. Un motivo
+  redactado distinto no crea otra versión.
+- **Otros datos** (`datos_cambiados`): «observar», salvo que las reglas exijan «rechazar». Reenviarlo no lo libera, ni con
+  los datos originales: lo decide Control de Gestión. Mientras tanto no entra a la reposición (§12).
+- **Aprobado antes de este punto** (`descuento_desconocido`): no se sabe cuánto se descontó, así que queda en «observar».
+- Es un control del sistema, no una regla de la política. `registrar_veredicto` lo vuelve a revisar y no acepta un
+  «aprobar» en esos casos (`ValueError`).
+
+**Fondo.** Reenviar no descuenta ni devuelve. RG-08 se revisa por la diferencia entre el monto nuevo y lo ya descontado.
+
+**Para la decisión humana (punto d, Matías):**
+- se decide sobre un `id_veredicto`, y solo si es el de `veredictos` para ese gasto (el más reciente);
+- la diferencia por descontar es `monto - monto_descontado`; si es negativa, no se devuelve nada;
+- con `monto_descontado` en `NULL`, no se supone un monto.
+
+**Migración:** al primer uso se crean la tabla y las columnas. Los veredictos anteriores reciben un `id_veredicto` y su
+primera versión, sin cambiar sus otros datos. No borra nada y es idempotente.

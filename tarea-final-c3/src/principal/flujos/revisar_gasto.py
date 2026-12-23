@@ -51,7 +51,7 @@ from src.principal.herramientas.fondos import (
     resumen_fondo,
 )
 from src.conocimiento.rag.rag import buscar_politica
-from src.principal.registro_veredictos import registrar_veredicto
+from src.principal.registro_veredictos import registrar_veredicto, revisar_controles
 from src.principal.juez import PROMPT_SISTEMA, juzgar_con_validacion
 
 # Herramientas que el LLM puede pedir.
@@ -685,6 +685,15 @@ def construir_agente(checkpointer=None):
             )
             ajustes.append(f"las reglas exactas exigen {piso.upper()} ({reglas})")
 
+        # Control del sistema (C3, punto k), no una regla de la política. Va antes del juez para no gastar
+        # esa llamada, y solo endurece: un «rechazar» de las reglas se mantiene.
+        reenvio = revisar_controles(gasto)
+        if reenvio:
+            registrar_traza("reenvio", {"gasto": gasto.get("id"), **reenvio})
+            if veredicto["decision"] == "aprobar":
+                veredicto["decision"] = "observar"
+            ajustes.append(reenvio["motivo"])
+
         if veredicto["decision"] == "aprobar":
             # 5.º argumento = solo_respaldo: si el principal ya falló en el ReAct, el juez va
             # directo al respaldo (respaldo «pegajoso»).
@@ -747,6 +756,7 @@ def construir_agente(checkpointer=None):
         modelo = nombre_modelo(respaldo=bool(estado.get("uso_respaldo")))
         origen = {**(estado.get("origen") or {}), "modelo": modelo, "version": version_app()}
         registro = registrar_veredicto(gasto, veredicto, origen)
+        veredicto["id_veredicto"] = registro.get("id_veredicto")
         registrar_traza(
             "fondo",
             {"antes": resumen_fondo(fondo), "despues": resumen_fondo(nuevo_fondo)},

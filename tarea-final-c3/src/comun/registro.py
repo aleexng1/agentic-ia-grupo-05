@@ -125,8 +125,8 @@ CREATE TABLE IF NOT EXISTS ejecuciones (
 _COLUMNAS_EJECUCION = (
     "id_ejecucion", "fecha", "ruta", "pasos", "herramientas_usadas", "hubo_a2a", "estado_final", "duracion_ms",
 )
-# Curso 3, punto f. Admiten NULL: las filas anteriores no tienen el dato y no se inventa.
-_COLUMNAS_TRAZA = ("modelo", "version", "canal")
+# Curso 3, puntos f y k. Admiten NULL: las filas anteriores no tienen el dato y no se inventa.
+_COLUMNAS_TRAZA = ("modelo", "version", "canal", "id_veredicto")
 
 _tabla_lista = False
 
@@ -167,8 +167,8 @@ def migrar_check_ruta(conexion) -> bool:
     return True
 
 
-def agregar_columnas(conexion, tabla: str, columnas: tuple[str, ...]) -> None:
-    """Agrega a `tabla` las columnas TEXT que falten. No toca las filas: quedan en NULL. Idempotente."""
+def agregar_columnas(conexion, tabla: str, columnas: tuple[str, ...], tipo: str = "TEXT") -> None:
+    """Agrega a `tabla` las columnas que falten, del tipo indicado. No toca las filas: quedan en NULL. Idempotente."""
     existentes = {
         nombre for (nombre,) in conexion.execute(
             "SELECT attname FROM pg_attribute WHERE attrelid = %s::regclass AND attnum > 0 AND NOT attisdropped",
@@ -177,7 +177,7 @@ def agregar_columnas(conexion, tabla: str, columnas: tuple[str, ...]) -> None:
     }
     for columna in columnas:
         if columna not in existentes:  # sin nada que agregar, no se bloquea la tabla con un ALTER
-            conexion.execute(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} TEXT")
+            conexion.execute(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {columna} {tipo}")
 
 
 def crear_tabla_ejecuciones() -> None:
@@ -213,9 +213,11 @@ def guardar_ejecucion(ejecucion: dict) -> None:
             conexion.execute(
                 """
                 INSERT INTO ejecuciones (id_ejecucion, fecha, ruta, pasos, herramientas_usadas,
-                                         hubo_a2a, estado_final, duracion_ms, modelo, version, canal)
+                                         hubo_a2a, estado_final, duracion_ms, modelo, version, canal,
+                                         id_veredicto)
                 VALUES (%(id_ejecucion)s, %(fecha)s, %(ruta)s, %(pasos)s, %(herramientas_usadas)s,
-                        %(hubo_a2a)s, %(estado_final)s, %(duracion_ms)s, %(modelo)s, %(version)s, %(canal)s)
+                        %(hubo_a2a)s, %(estado_final)s, %(duracion_ms)s, %(modelo)s, %(version)s, %(canal)s,
+                        %(id_veredicto)s)
                 ON CONFLICT (id_ejecucion) DO NOTHING
                 """,
                 fila,
