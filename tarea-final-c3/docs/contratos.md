@@ -357,9 +357,9 @@ n8n **no** reemplaza esta delegación ni la repite: la ampliación n8n A2A es un
 - El registro de veredictos **no** es una herramienta del LLM (decisión de c1): lo escribe el
   grafo después de que el juez valida.
 - **Datos personales** (Curso 3, punto e): `grafo.ejecutar` oculta nombres, RUT de personas, cuentas
-  bancarias, correos, teléfonos, pasaportes y domicilios del texto y del gasto **antes** del router
+  bancarias, correos, teléfonos, pasaportes, domicilios y tarjetas del texto y del gasto **antes** del router
   (`src/comun/privacidad.py`). Los flujos, la memoria y los logs reciben `[NOMBRE]`, `[RUT]`,
-  `[CUENTA]`, `[CORREO]`, `[TELEFONO]`, `[PASAPORTE]` y `[DIRECCION]`. No se ocultan `rut_emisor`,
+  `[CUENTA]`, `[CORREO]`, `[TELEFONO]`, `[PASAPORTE]`, `[DIRECCION]` y `[TARJETA]`. No se ocultan `rut_emisor`,
   `folio`, `proveedor` ni las cuentas `CTA-…`, tampoco si el RUT del emisor o el folio van en texto libre. La foto de la boleta va sin ocultar.
 
 ---

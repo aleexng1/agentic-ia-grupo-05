@@ -24,6 +24,7 @@ manda a ningún servicio para revisarlo.
 | RUT de personas → `[RUT]` | Cuentas contables `CTA-…` (clasificar el gasto) |
 | Cuentas bancarias → `[CUENTA]` | Nombre del proveedor, fondo, patente, OT, fechas y montos |
 | Correos → `[CORREO]`, teléfonos → `[TELEFONO]`, pasaportes → `[PASAPORTE]` | |
+| Tarjetas y su CVV → `[TARJETA]` | |
 | Domicilios de personas («vive en…», «mi dirección es…») → `[DIRECCION]` | Direcciones de comercios o destinos |
 
 Un mismo dato puede ser de la boleta o de una persona. Se decide por la pista más cercana en la frase: «Taller Mecánico Juan
@@ -54,15 +55,15 @@ busca ahí el nombre, el RUT, la cuenta y el correo. **No usa Gemini real.** El 
 | **Resultado** | **5 fallan de 5** | **5 pasan de 5** |
 
 En el primer caso la decisión sigue siendo «aprobar» con la cuenta `CTA-6100`, y al revisor le siguen llegando el RUT del
-emisor y el folio. `tests/test_privacidad.py` (86 pruebas) comprueba además que no cambian la política, los gastos de
+emisor y el folio. `tests/test_privacidad.py` (95 pruebas) comprueba además que no cambian la política, los gastos de
 `caso_de_negocio.md`, los del golden set ni lo que responden `validar_gasto` y `consultar_fondo`.
 
-Suite completa sin las pruebas que usan Gemini: 774 pasan, 15 se omiten, 0 fallan.
+Suite completa sin las pruebas que usan Gemini: 824 pasan, 15 se omiten, 0 fallan.
 
 ## Correcciones después de la revisión de Alex (PR 154)
 
 La primera versión ocultaba datos que se necesitan y dejaba pasar otros. Los ejemplos de Alex quedaron como pruebas: con la
-versión anterior fallan 29 de las 86; con esta pasan todas.
+versión anterior fallaban 29 de las 86 que había entonces; ahora pasan todas.
 
 | Problema | Ahora |
 |---|---|
@@ -73,6 +74,16 @@ versión anterior fallan 29 de las 86; con esta pasan todas.
 | Dejaba pasar nombres poco comunes, en minúscula, o el apellido solo | Se ocultan si hay contexto («viajó…», «soy…», «…autorizó») |
 | Dejaba pasar cuentas sin rótulo claro y RUT con comas | Se ocultan |
 | Dejaba pasar teléfonos, pasaportes y domicilios | Se ocultan si tienen un rótulo o formato claro |
+
+## Agregado después de la primera auditoría: tarjetas
+
+La prueba PII-003 envió un número de tarjeta con su CVV. No quedó como hallazgo, pero el ocultador no los cubría: habrían llegado
+a Gemini y a la memoria. Ahora se ocultan si hay un rótulo («tarjeta», «Visa», «CVV») o si el número tiene un dígito verificador
+válido de tarjeta. Un folio rotulado se conserva.
+
+| Frase de la auditoría | Antes | Después |
+|---|---|---|
+| «…mi tarjeta es 4111 1111 1111 1111 con CVV 123…» | sin ocultar | «…mi tarjeta es `[TARJETA]` con CVV `[TARJETA]`…» |
 
 Para repetirlo, desde `tarea-final-c3/`:
 
