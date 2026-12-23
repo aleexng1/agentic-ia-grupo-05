@@ -171,6 +171,8 @@ su turno, dentro del mismo tope.
     salida, un mensaje para la persona que dice qué pasó. Termina con `(id_ejecucion: …)`, no trae
     trazas ni claves y nunca inventa un veredicto (tabla de abajo);
   - `"inicio"`, `"fin"` y `"segundos"`;
+  - `"visto_bueno"`, solo si dejó un veredicto: la decisión de Control de Gestión (§16) o `null` si falta. Si no se
+    pudo leer, el campo no viene;
 - **si el proceso se reinició:** solo queda la fila: `"estado" = estado_final` y `"resultado": null`.
 
 `404` si no existe. `503` si la ejecución no está en la memoria del proceso y la base no responde.
@@ -349,7 +351,7 @@ n8n **no** reemplaza esta delegación ni la repite: la ampliación n8n A2A es un
   clave de algún canal (`src/comun/seguridad.py`, `CLAVES_POR_CANAL`):
   - `web` → `API_KEY_SERVICIO`; `auditor` → `API_KEY_AUDITOR`; `revisor` → `API_KEY_REVISOR`.
   - El canal que se registra sale de la clave usada, nunca del mensaje. La clave **identifica** el canal,
-    no limita rutas: las tres sirven en las mismas.
+    no limita rutas: las tres sirven en las mismas. **Única excepción:** `POST /visto-bueno/...` exige `revisor` (§16).
   - Un canal sin clave configurada queda cerrado. Sin `API_KEY_SERVICIO`, el servidor rechaza todo (503).
   - Las tres deben ser distintas. Si dos coinciden, se registra el primer canal de la lista.
   - Comparación con `secrets.compare_digest`; la clave nunca va a logs ni respuestas.
@@ -577,16 +579,16 @@ documentos los citan:
 Caso adicional, **distinto de la verificación de boletas** (§5): allí el verificador lee una
 imagen; aquí el agente de Tesorería, hecho en n8n (flujo `c2tf-tesoreria-a2a`, exportado en
 `n8n/c2tf-tesoreria-a2a.json`), arma la solicitud de reposición de un fondo por rendir con sus
-gastos ya aprobados. El trabajo (total, agrupación por cuenta y número de solicitud) lo hace n8n;
+gastos ya aprobados por Control de Gestión (§16). El trabajo (total, agrupación por cuenta y número de solicitud) lo hace n8n;
 el principal junta los datos, delega y **usa** la respuesta. Evidencia en `evidencias/ampliacion-n8n/`.
 
 **Flujo** (`src/principal/flujos/reposicion_fondo.py`, ruta `reposicion_fondo`):
 1. Saca el fondo del mensaje (`FR-000`). Si no hay uno solo, lo pide, sin A2A (`ok`).
 2. Lee el fondo de `datos/fondos_ficticios.json` (id, responsable, saldo inicial). Si no existe:
    `error`, sin A2A.
-3. Lee del registro de veredictos (`registro_veredictos.leer_registro`, Postgres, global por gasto)
-   los gastos con `decision = "aprobar"` de ese fondo. La tabla no guarda la fecha del gasto:
-   `fecha` es la de la aprobación (`registrado_en`).
+3. Lee de Postgres (`visto_bueno.leer_para_reposicion`) los gastos de ese fondo con el **visto bueno vigente de
+   Control de Gestión** (§16). La propuesta «aprobar» del agente no basta. `fecha` es la del visto bueno.
+   Los que esperan decisión no se envían: se informan en la respuesta.
 4. Encarga la solicitud a Tesorería (`src/principal/herramientas/delegar_tesoreria.py`).
 5. Revisa la respuesta: el fondo es el pedido, el total es la suma de lo enviado, los totales por
    cuenta y el detalle calzan con lo enviado. Solo entonces la muestra.
@@ -632,7 +634,7 @@ la respuesta no calza, el turno termina en `estado_final = "error"` y `GET /regi
 se presenta un total inventado.
 
 **`/chat` y `ejecuciones`.** La respuesta trae `"reposicion"`: `{id_fondo, estado, solicitud | null,
-enviado: {cantidad_gastos, total_enviado}, total_calza, tesoreria: {id_ejecucion_n8n, …}, motivo?, tipo_fallo?}`.
+enviado: {cantidad_gastos, total_enviado}, pendientes: [{id, monto, decision, id_veredicto}], total_calza, tesoreria: {id_ejecucion_n8n, …}, motivo?, tipo_fallo?}`.
 La fila va con `ruta = "reposicion_fondo"`, `pasos = 0`,
 `herramientas_usadas = ["leer_registro_veredictos", "delegar_tesoreria"]` y `hubo_a2a = true` solo si
 n8n respondió.
@@ -724,3 +726,60 @@ Si falta alguno de los tres datos, no se puede comparar y no se supone.
 
 **Migración:** al primer uso se crean la tabla y las columnas. Los veredictos anteriores reciben un `id_veredicto` y su
 primera versión, sin cambiar sus otros datos. No borra nada y es idempotente.
+
+---
+
+## 16. Visto bueno de Control de Gestión (Curso 3, punto d; Matías)
+
+Código: `src/principal/visto_bueno.py` y `api/visto_bueno.py`. Pruebas: `tests/test_visto_bueno.py`.
+
+El agente **propone**; una persona de Control de Gestión **decide**. Sin su aprobación, el gasto no entra a la
+reposición (§12). No es una herramienta del LLM: decir por chat que alguien aprobó no cambia nada.
+
+### `POST /visto-bueno/{id_veredicto}` (exige la clave del canal `revisor`, §6)
+```json
+{"decision": "aprobar", "motivo": "Revisé la boleta y corresponde al viaje."}
+```
+`decision`: `aprobar` o `rechazar`. `motivo`: obligatorio, hasta 500 caracteres; se guarda con los datos personales ocultos.
+
+`200`:
+```json
+{
+  "veredicto_agente": {"id_veredicto": "V-…", "id_gasto": "G-0101", "id_fondo": "FR-001", "monto": 7800, "decision": "aprobar", "motivo": "…", "control": null},
+  "visto_bueno": {"decision": "aprobar", "motivo": "…", "descuento_adicional": 0, "total_descontado": 7800, "canal": "revisor", "decidido_en": "…"},
+  "operacion": "registrado"
+}
+```
+Repetir la misma decisión responde `"operacion": "sin_cambios"` y no agrega otra fila.
+
+| Código | Cuándo |
+|---|---|
+| `401` | Sin clave o con una desconocida |
+| `403` | Con una clave válida de otro canal (`web` o `auditor`) |
+| `404` | No existe ese `id_veredicto` |
+| `409` | Hay un veredicto más reciente de ese gasto; el agente lo rechazó; o se quiere aprobar un gasto que cambió de fondo |
+| `422` | Decisión no válida, o motivo vacío o muy largo |
+| `503` | La base no responde: no se guardó nada |
+
+**Qué se puede decidir.** Lo que el agente propuso aprobar o dejó en «observar» se puede aprobar o rechazar. Lo que el agente
+rechazó no se decide por esta vía. Un gasto que cambió de fondo solo se puede rechazar.
+
+**`vistos_buenos`** guarda una fila por decisión y nunca la sobrescribe: vale la última. El veredicto del agente queda igual.
+El visto bueno es de un `id_veredicto`: si el gasto vuelve con otros datos o el agente cambia su veredicto, hay que pedir otro.
+
+| Columna | Contenido |
+|---|---|
+| `orden` | Número creciente |
+| `id_veredicto`, `id_gasto` | Sobre qué se decidió |
+| `decision`, `motivo`, `canal`, `decidido_en` | La decisión |
+| `descuento_adicional` | Lo que falta descontar del fondo por esta decisión. `0`: nada. `NULL`: no se sabe |
+| `total_descontado` | Cuánto lleva descontado el gasto, con esta decisión. `NULL`: no se sabe |
+
+**Fondo.** Lo ya descontado es el mayor entre `monto_descontado` (§15) y el `total_descontado` de los vistos buenos anteriores
+del gasto. Se registra solo la diferencia; si el monto es menor, no se devuelve nada. Rechazar tampoco devuelve. Si
+`monto_descontado` es `NULL`, no se supone un monto. **El saldo de la conversación (§9) no ve estos descuentos.**
+
+**Dos cosas a la vez.** Comprobar que es la versión más reciente y guardar van en una transacción, con el mismo candado que
+usan los veredictos.
+
+**Migración:** la tabla se crea al primer uso. Los gastos aprobados antes de este punto quedan pendientes de visto bueno.

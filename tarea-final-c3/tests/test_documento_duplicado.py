@@ -53,7 +53,8 @@ def test_el_mismo_documento_en_otro_gasto_queda_en_observar(enviar, otro):
     assert (primero["decision"], segundo["decision"]) == ("aprobar", "observar")
     assert "G-1" in segundo["motivo"] and "Control de Gestión" in segundo["motivo"] and "RG-11" not in segundo["motivo"]
     assert [v["control"] for v in _versiones()] == [None, "documento_duplicado"]
-    assert [g["id"] for g in reposicion_fondo.gastos_aprobados("FR-001")] == ["G-1"]
+    _, pendientes = reposicion_fondo.leer_gastos("FR-001")  # sin visto bueno, ninguno entra a la reposición
+    assert [(g["id"], g["decision"]) for g in pendientes] == [("G-1", "aprobar"), ("G-2", "observar")]
 
 
 @requiere_postgres

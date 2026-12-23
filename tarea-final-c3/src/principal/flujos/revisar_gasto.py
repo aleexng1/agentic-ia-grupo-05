@@ -772,6 +772,13 @@ def construir_agente(checkpointer=None):
                 "operacion": registro["operacion"],
             },
         )
+        # El agente solo propone (AUD-10): quien aprueba es Control de Gestión, con el id del veredicto.
+        cierre = f"\nVeredicto: {veredicto['id_veredicto']}" if veredicto["id_veredicto"] else ""
+        if veredicto["decision"] == "aprobar":
+            cierre += (
+                "\n\nEs una propuesta: falta el visto bueno de Control de Gestión. Hasta entonces el gasto no entra a la "
+                "reposición del fondo."
+            )
         respuesta_final = (
             f"Decisión: {veredicto['decision'].upper()}\n"
             f"Política: {veredicto['politica_sugerida']}\n"
@@ -785,7 +792,7 @@ def construir_agente(checkpointer=None):
             "veredicto": veredicto,
             "fondo": nuevo_fondo,
             "clasificacion": {**clasificacion, "razon": veredicto["motivo"]},
-            "messages": [AIMessage(respuesta_ajustada or respuesta_final)],
+            "messages": [AIMessage((respuesta_ajustada or respuesta_final) + cierre)],
         }
         return actualizaciones
 
