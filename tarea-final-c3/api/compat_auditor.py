@@ -21,7 +21,7 @@ import asyncio
 import json
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
@@ -35,7 +35,7 @@ CADA = 0.25
 MODELO = "revisor-rendiciones-grupo05"
 
 # Solo documenta el esquema en /openapi.json: quien exige la clave es el middleware de seguridad.py.
-_BEARER = HTTPBearer(auto_error=False, description="La misma clave de X-API-Key (API_KEY_SERVICIO).")
+_BEARER = HTTPBearer(auto_error=False, description="La clave del canal auditor (API_KEY_AUDITOR).")
 router = APIRouter()
 
 
@@ -99,12 +99,12 @@ async def _esperar(id_ejecucion: str, segundos: float) -> dict | None:
 
 
 @router.post("/v1/chat/completions", dependencies=[Depends(_BEARER)])
-async def completions(solicitud: SolicitudCompletions):
+async def completions(solicitud: SolicitudCompletions, request: Request):
     if solicitud.stream:
         raise HTTPException(status_code=422, detail="stream=true no está disponible; envía stream=false.")
     texto = _ultimo_texto(solicitud.messages)
     try:
-        aceptado = en_segundo_plano.lanzar(solicitud.thread_id or solicitud.user, texto)
+        aceptado = en_segundo_plano.lanzar(solicitud.thread_id or solicitud.user, texto, None, None, request.state.canal)
     except MensajeInvalido as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     id_ejecucion = aceptado["id_ejecucion"]
