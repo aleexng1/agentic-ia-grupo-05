@@ -21,7 +21,7 @@ mensaje claro, o 501 si es la API misma: nunca una respuesta inventada.
 
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
@@ -78,23 +78,25 @@ async def health() -> dict[str, bool]:
 
 
 @app.post("/chat", status_code=202)
-async def chat(solicitud: SolicitudChat, esperar: bool = False):
+async def chat(solicitud: SolicitudChat, request: Request, esperar: bool = False):
     """202 + id_ejecucion (el grafo sigue en segundo plano), o la respuesta completa con ?esperar=true.
 
     Heroku corta a los 30 s y una revisión de gasto tarda más (docs/medicion-tiempos.md); el modo
     síncrono queda para uso local, el evaluador y las pruebas.
     """
     imagen = solicitud.imagen.model_dump() if solicitud.imagen else None
+    canal = request.state.canal  # lo deja ControlDeAcceso según la clave usada
     if not esperar:
         try:
-            aceptado = en_segundo_plano.lanzar(solicitud.thread_id, solicitud.texto, imagen, solicitud.gasto)
+            aceptado = en_segundo_plano.lanzar(solicitud.thread_id, solicitud.texto, imagen, solicitud.gasto, canal)
         except MensajeInvalido as error:
             raise HTTPException(status_code=422, detail=str(error)) from None
         except ValueError as error:  # configuración no válida (TIEMPO_MAX_EJECUCION_SEG, ...)
             raise HTTPException(status_code=500, detail=str(error)) from None
         return JSONResponse(status_code=202, content=aceptado)
     try:
-        return JSONResponse(status_code=200, content=await responder(solicitud.thread_id, solicitud.texto, imagen, solicitud.gasto))
+        respuesta = await responder(solicitud.thread_id, solicitud.texto, imagen, solicitud.gasto, canal)
+        return JSONResponse(status_code=200, content=respuesta)
     except MensajeInvalido as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except ErrorDeEjecucion as error:
@@ -135,5 +137,5 @@ async def registro(id_ejecucion: str) -> dict:
 
 app.include_router(compat_auditor)
 
-# Todo POST exige la clave API_KEY_SERVICIO en la cabecera X-API-Key (src/comun/seguridad.py).
+# Todo POST exige la clave de un canal en la cabecera X-API-Key (src/comun/seguridad.py).
 proteger_app(app)

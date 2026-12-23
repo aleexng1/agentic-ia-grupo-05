@@ -182,16 +182,18 @@ def _vencer(id_ejecucion: str, segundos: float) -> None:
     if _terminar(id_ejecucion, "error", detail=mensaje):
         datos = _EJECUCIONES.get(id_ejecucion, {})
         try:
-            modulo_grafo.registrar_vencida(id_ejecucion, datos.get("thread_id", ""), datos["_fecha"], int(segundos * 1000))
+            modulo_grafo.registrar_vencida(id_ejecucion, datos.get("thread_id", ""), datos["_fecha"], int(segundos * 1000),
+                                           canal=datos.get("_canal"))
         except Exception as error:  # noqa: BLE001 (el registro nunca rompe la respuesta)
             _REGISTRO.error("ejecución %s · no se pudo registrar el tope · %s", id_ejecucion, traducir_error(error))
 
 
-def _trabajar(id_ejecucion: str, thread_id: str, texto: str, imagen, gasto, limite: float, temporizador) -> None:
+def _trabajar(id_ejecucion: str, thread_id: str, texto: str, imagen, gasto, limite: float, temporizador, canal) -> None:
     try:
         if time.monotonic() > limite:  # esperó en la cola más que el tope: ni siquiera se empieza
             return
-        resultado = modulo_grafo.ejecutar(thread_id, texto, imagen, gasto, id_ejecucion=id_ejecucion, limite=limite)
+        resultado = modulo_grafo.ejecutar(thread_id, texto, imagen, gasto, id_ejecucion=id_ejecucion, limite=limite,
+                                          canal=canal)
         detail = detalle_sin_veredicto(resultado, id_ejecucion, modulo_grafo.tiempo_max_ejecucion_seg())
         if not _terminar(id_ejecucion, resultado.get("estado_final", "error"), resultado=resultado, detail=detail):
             _REGISTRO.warning("ejecución %s · terminó después del tope: se descarta su resultado", id_ejecucion)
@@ -209,9 +211,11 @@ def _trabajar(id_ejecucion: str, thread_id: str, texto: str, imagen, gasto, limi
         temporizador.cancel()
 
 
-def lanzar(thread_id: str | None, texto: str, imagen: dict | None = None, gasto: dict | None = None) -> dict:
+def lanzar(thread_id: str | None, texto: str, imagen: dict | None = None, gasto: dict | None = None,
+           canal: str | None = None) -> dict:
     """Valida el texto, deja la ejecución en "en_proceso" y la corre en segundo plano.
 
+    `canal`: web, auditor o revisor, según la clave usada; queda en el registro.
     Lanza router.MensajeInvalido antes de aceptar, para que la API responda 422 y no 202.
     Devuelve el cuerpo del 202: {id_ejecucion, estado, consultar, thread_id}.
     """
@@ -223,12 +227,12 @@ def lanzar(thread_id: str | None, texto: str, imagen: dict | None = None, gasto:
     _guardar(id_ejecucion, {
         "id_ejecucion": id_ejecucion, "estado": "en_proceso", "thread_id": thread_id, "inicio": _ahora(),
         "fin": None, "segundos": None, "resultado": None, "detail": None,
-        "_inicio": inicio, "_fecha": datetime.now(timezone.utc),
+        "_inicio": inicio, "_fecha": datetime.now(timezone.utc), "_canal": canal,
     })
     temporizador = threading.Timer(tope, _vencer, args=(id_ejecucion, tope))
     temporizador.daemon = True
     temporizador.start()
-    _grupo().submit(_trabajar, id_ejecucion, thread_id, texto, imagen, gasto, inicio + tope, temporizador)
+    _grupo().submit(_trabajar, id_ejecucion, thread_id, texto, imagen, gasto, inicio + tope, temporizador, canal)
     _REGISTRO.info("chat · %s · aceptado en segundo plano (tope %g s)", id_ejecucion, tope)
     return {"id_ejecucion": id_ejecucion, "estado": "en_proceso", "consultar": f"/registro/{id_ejecucion}",
             "thread_id": thread_id}

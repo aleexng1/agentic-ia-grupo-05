@@ -447,7 +447,7 @@ Todo se corre **desde `tarea-final-c3/`**.
 python3.12 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 cp .env.example .env                                       # completar según la sección 6
-python -c "import secrets; print(secrets.token_urlsafe(32))"   # para API_KEY_SERVICIO, TOKEN_A2A y TOKEN_A2A_N8N
+python -c "import secrets; print(secrets.token_urlsafe(32))"   # para las tres API_KEY_*, TOKEN_A2A y TOKEN_A2A_N8N
 
 # Postgres local (las tablas se crean solas)
 docker run -d --rm --name tf-c2-postgres -e POSTGRES_PASSWORD=solo_local -e POSTGRES_DB=tarea_final_c2 \
@@ -489,7 +489,8 @@ apps no la lee.
 | `NIVEL_RAZONAMIENTO` | Razonamiento de Gemini en el router y el verificador (`minimal`) | no | las dos |
 | `TIMEOUT_ROUTER_SEG` | Tiempo máximo por llamada del router (10 s) | no | principal |
 | `EMBEDDING_MODEL` | Embeddings del RAG (`models/gemini-embedding-001`) | no | principal |
-| `API_KEY_SERVICIO` | Clave de `/chat` y `/registro` (cabecera `X-API-Key`) | sí | principal |
+| `API_KEY_SERVICIO` | Clave del canal web: `/chat` y `/registro` (cabecera `X-API-Key`) | sí | principal |
+| `API_KEY_AUDITOR` / `API_KEY_REVISOR` | Claves de los canales auditor y revisor; distintas entre sí | sí | principal |
 | `TOKEN_A2A` | Token del canal A2A con el verificador; **igual en las dos apps** | sí | las dos |
 | `URL_VERIFICADOR` | URL pública del verificador: el principal delega ahí y el verificador la publica en su ficha | no | las dos |
 | `TIMEOUT_A2A_SEG` | Espera máxima al verificador (20 s) | no | principal |

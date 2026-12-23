@@ -23,7 +23,9 @@ por los nombres de las apps.
 
 | Variable | Para qué | Valor recomendado |
 |---|---|---|
-| `API_KEY_SERVICIO` | Clave de `/chat` y `/registro` (`X-API-Key`) | *(secreta)* |
+| `API_KEY_SERVICIO` | Clave del canal web, para `/chat` y `/registro` (`X-API-Key`) | *(secreta)* |
+| `API_KEY_AUDITOR` | Clave del canal del Agente Auditor. Distinta de las otras | *(secreta)* |
+| `API_KEY_REVISOR` | Clave del canal de Control de Gestión. Distinta de las otras | *(secreta)* |
 | `MODELO_RESPALDO` | Modelo de respaldo del router, del ReAct y del juez | `gemini-3.5-flash` |
 | `EMBEDDING_MODEL` | Embeddings del RAG (los del índice) | *(el del curso)* |
 | `DATABASE_URL` | Postgres (`ejecuciones`, veredictos y memoria) | la crea el add-on |
@@ -44,6 +46,10 @@ por los nombres de las apps.
 | `TIMEOUT_N8N_SEG` | Espera máxima a n8n | `15` |
 | `CONSULTA_FONDOS_HABILITADA` | Consulta GraphRAG de fondos (FR-020). **Solo después de migrar Neo4j a v2** (§4) | `true` |
 | `PYTHONUNBUFFERED` | Que las trazas (`print`) salgan en orden con el log, sin esperar el búfer | `1` |
+
+**Versión en el registro.** Para que `ejecuciones` y `veredictos` guarden la versión publicada, activa una
+vez los metadatos del dyno, antes de desplegar: `heroku labs:enable runtime-dyno-metadata -a <app-principal>`.
+Sin eso, `version` queda vacía.
 
 **Un solo proceso web en el principal:** 1 dyno `web`, sin `--workers` y con `WEB_CONCURRENCY=1`.
 El estado `en_proceso` de `/chat` vive en la memoria del proceso (contratos §2).
@@ -85,7 +91,7 @@ revisar_nombres() {  # $1 = principal | verificador, $2 = app
 import json, sys
 nombres = set(json.load(sys.stdin))
 comunes = {'APP_BASE', 'APP_MODULE', 'GOOGLE_API_KEY', 'MODELO_PRINCIPAL', 'NIVEL_RAZONAMIENTO', 'TOKEN_A2A', 'URL_VERIFICADOR', 'WEB_CONCURRENCY'}
-solo_principal = {'API_KEY_SERVICIO', 'MODELO_RESPALDO', 'EMBEDDING_MODEL', 'DATABASE_URL', 'REDIS_URL', 'REDIS_PREFIJO', 'NEO4J_URI', 'NEO4J_USER', 'NEO4J_PASSWORD', 'NEO4J_DATABASE', 'MAX_PASOS_REACT', 'TIMEOUT_ROUTER_SEG', 'TIMEOUT_A2A_SEG', 'TIEMPO_MAX_EJECUCION_SEG', 'MAX_EJECUCIONES_SIMULTANEAS', 'FORZAR_FALLO_A2A', 'MOSTRAR_TRAZAS', 'PYTHONUNBUFFERED', 'N8N_WEBHOOK_URL', 'TOKEN_A2A_N8N', 'TIMEOUT_N8N_SEG', 'CONSULTA_FONDOS_HABILITADA'}
+solo_principal = {'API_KEY_SERVICIO', 'API_KEY_AUDITOR', 'API_KEY_REVISOR', 'MODELO_RESPALDO', 'EMBEDDING_MODEL', 'DATABASE_URL', 'REDIS_URL', 'REDIS_PREFIJO', 'NEO4J_URI', 'NEO4J_USER', 'NEO4J_PASSWORD', 'NEO4J_DATABASE', 'MAX_PASOS_REACT', 'TIMEOUT_ROUTER_SEG', 'TIMEOUT_A2A_SEG', 'TIEMPO_MAX_EJECUCION_SEG', 'MAX_EJECUCIONES_SIMULTANEAS', 'FORZAR_FALLO_A2A', 'MOSTRAR_TRAZAS', 'PYTHONUNBUFFERED', 'N8N_WEBHOOK_URL', 'TOKEN_A2A_N8N', 'TIMEOUT_N8N_SEG', 'CONSULTA_FONDOS_HABILITADA'}
 esperados = comunes | (solo_principal if sys.argv[1] == 'principal' else set())
 print(sys.argv[1], '· faltan:', sorted(esperados - nombres) or '-', '· otros (¿mal escritos?):', sorted(nombres - comunes - solo_principal) or '-')" "$1"
 }

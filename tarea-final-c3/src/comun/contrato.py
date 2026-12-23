@@ -100,6 +100,9 @@ class EstadoFondo(TypedDict):
     saldo_inicial: int
     saldo_actual: int
     gastos_aprobados: list[str]  # ids de los gastos aprobados
+    # opcional (nuevo en C3, punto k): cuánto se descontó por cada gasto. No lo traen las conversaciones
+    # anteriores ni la respuesta del MCP; si falta un gasto aprobado, su monto no se conoce y no se supone.
+    descuentos: NotRequired[dict[str, int]]  # id del gasto → monto descontado
 
 
 # Estado que LangGraph guarda y pasa entre los nodos del grafo.
