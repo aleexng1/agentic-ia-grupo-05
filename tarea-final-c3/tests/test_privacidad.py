@@ -53,6 +53,7 @@ from src.comun.privacidad import ocultar_en_datos, ocultar_personales
     ("Pagué con 4111-1111-1111-1111", "Pagué con [TARJETA]"),
     ("anota 4111111111111111 y 3782 822463 10005", "anota [TARJETA] y [TARJETA]"),
     ("tarjeta de crédito N° 1234567890123456", "tarjeta de crédito N° [TARJETA]"),  # mal escrita: el rótulo basta
+    ("Pagué 4111.1111.1111.1111, cvv (123)", "Pagué [TARJETA], cvv ([TARJETA])"),
     ("código de seguridad: 1234", "código de seguridad: [TARJETA]"),
     # El comercio se conserva y la persona no, aunque estén en la misma frase.
     ("Transportes Carlos Díaz SpA, RUT 12.345.678-5, viajó Ana Torres, RUT 11.111.111-1",
@@ -108,6 +109,7 @@ def test_oculta(texto, esperado):
     "Compra de celular 1250000 y pasaporte 89000",
     "Almuerzo en Av. Providencia 1234",
     "folio 4111111111111111",
+    "Pagué con tarjeta de crédito, folio 1234567890123456",
     "Seguimiento 1234567890123456",
     "Pagué 12000 con tarjeta el 2026-12-09, rendido 2026-12-11",
     "Pagué con tarjeta 45000",
