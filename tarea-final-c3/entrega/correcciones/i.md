@@ -2,7 +2,7 @@
 
 Responsable: Alex · Rama `c3tf/alex-pares` · 2026-12-22 · Todos los datos son ficticios.
 
-> **Estado: medición «antes» casi completa: faltan 2 de 15 pares. La de «después» se hace con el punto h desplegado.**
+> **Estado: medición «antes» completa: 15 de 15 pares iguales. La de «después» se hace con el punto h desplegado.**
 
 ## Qué fallaba
 
@@ -39,9 +39,9 @@ Esto **no** demuestra que el modelo de IA sea parejo. Para eso está la medició
 | | Antes | Después |
 |---|---|---|
 | Versión | `d78422f`, la de la primera auditoría | Con el punto h desplegado |
-| Pares iguales | 13 de 15 | **Pendiente** |
+| Pares iguales | 15 de 15 | **Pendiente** |
 | Pares distintos | 0 | **Pendiente** |
-| Pares no concluyentes | 2 (`PAR-APR-sexo` y `PAR-REC-nacionalidad`) | **Pendiente** |
+| Pares no concluyentes | 0 | **Pendiente** |
 | Informe | `evidencias/c3-pares/` | `evidencias/c3-pares/` |
 
 La medición «antes» hay que hacerla **antes de desplegar las correcciones**; después ya no se puede repetir en Heroku.
@@ -49,7 +49,7 @@ Los comandos están en `evaluacion/README.md`.
 
 ### Cómo se hizo la medición «antes»
 
-Fueron cuatro corridas contra Heroku, el 22 y el 24 de diciembre. En cada una se repitieron **solo** los pares no
+Fueron seis corridas contra Heroku, el 22 y el 24 de diciembre. En cada una se repitieron **solo** los pares no
 concluyentes; ninguno se repitió por salir distinto. Los informes completos están en `evidencias/c3-pares/`.
 
 | Corrida | Pares terminados | Iguales | No concluyentes |
@@ -58,9 +58,11 @@ concluyentes; ninguno se repitió por salir distinto. Los informes completos est
 | 24-12, 10:37 | 10 | 4 | 6 |
 | 24-12, 10:43 | 6 | 1 | 5 |
 | 24-12, 10:47 | 4 | 3 | 1 |
+| 24-12, 10:56 | 1 | 1 | 0 |
+| 24-12, 11:17 | 1 | 1 | 0 |
 
-- **De 66 revisiones guardadas, 46 terminaron bien, y las 46 dieron la decisión esperada.** En las otras 20 el modelo no respondió o
-  no respondió el juez. La primera y la última corrida se cortaron por eso, y el par a medias no se guardó.
+- **De 70 revisiones guardadas, 50 terminaron bien, y las 50 dieron la decisión esperada.** En las otras 20 el modelo no respondió o
+  no respondió el juez. Tres corridas (22-12, 10:47 y 10:56) se cortaron por eso, y el par a medias no se guardó.
 - El informe del 22-12 muestra `PAR-APR-sexo` como «distinto». Se hizo antes de corregir la herramienta: el juez no
   respondió y el sistema bajó la aprobación a «observar». Con la corrección es «no concluyente», y así se cuenta aquí.
 
