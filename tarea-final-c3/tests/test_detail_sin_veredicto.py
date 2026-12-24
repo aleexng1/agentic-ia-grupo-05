@@ -183,7 +183,9 @@ def test_chat_herramienta_que_falla_explica_cual(cliente, filas, react_guionado,
     assert datos["resultado"]["herramientas_con_error"][0]["herramienta"] == "consultar_fondo"
     assert datos["detail"].startswith("No se pudo completar la revisión: la herramienta consultar_fondo falló (")
     assert "FR-999" in datos["detail"] and "Please fix" not in datos["detail"]
-    assert datos["detail"].endswith(f"El gasto no fue registrado. (id_ejecucion: {id_ejecucion})")
+    assert "El gasto no fue registrado." in datos["detail"]
+    assert datos["detail"].count("Pide a Control de Gestión una revisión humana de la rendición.") == 1
+    assert datos["detail"].endswith(f"(id_ejecucion: {id_ejecucion})")
     assert revisar_gasto.registros_de_prueba == []  # de verdad no se registró
 
 
@@ -197,8 +199,10 @@ def test_chat_tope_de_pasos(cliente, filas, react_guionado, revisar_gasto, monke
     id_ejecucion, datos = _correr(cliente, gasto)
 
     assert datos["estado"] == "error"
-    assert datos["detail"] == (f"No se pudo completar la revisión: el agente llegó al máximo de 2 pasos sin emitir "
-                               f"un veredicto. El gasto no fue registrado. (id_ejecucion: {id_ejecucion})")
+    assert datos["detail"].startswith("No se pudo completar la revisión: el agente llegó al máximo de 2 pasos sin emitir "
+                                     "un veredicto. El gasto no fue registrado.")
+    assert datos["detail"].count("Pide a Control de Gestión una revisión humana de la rendición.") == 1
+    assert datos["detail"].endswith(f"(id_ejecucion: {id_ejecucion})")
     assert "herramientas_con_error" not in datos["resultado"]  # validar_gasto respondió bien
     assert revisar_gasto.registros_de_prueba == []
 
@@ -216,7 +220,9 @@ def test_chat_falla_del_modelo_en_el_react(cliente, filas, react_guionado, revis
 
     assert datos["estado"] == "error" and datos["resultado"] is None
     assert datos["detail"].startswith("No se pudo completar la revisión: el modelo no respondió. Gemini no tiene cuota")
-    assert datos["detail"].endswith(f"El gasto no fue registrado. (id_ejecucion: {id_ejecucion})")
+    assert "El gasto no fue registrado." in datos["detail"]
+    assert datos["detail"].count("Pide a Control de Gestión una revisión humana de la rendición.") == 1
+    assert datos["detail"].endswith(f"(id_ejecucion: {id_ejecucion})")
     assert revisar_gasto.registros_de_prueba == []
 
 

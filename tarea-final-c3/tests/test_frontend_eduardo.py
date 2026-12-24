@@ -334,6 +334,35 @@ def test_rutas_estados_y_veredictos_del_servidor(pagina, ruta, estado, decision)
         assert all(x in tarjeta for x in (decision.capitalize(), "Motivo simulado", "P02", "Hotel", "Cuenta de prueba"))
 
 
+def test_tarjeta_distingue_el_motivo_informado_de_la_comprobacion_visible(pagina):
+    motivo = "La boleta coincide en el monto."
+    comprobacion = "La boleta no coincide con lo declarado en monto."
+    datos = {
+        "ruta": "revisar_gasto", "estado_final": "ok", "respuesta": comprobacion,
+        "veredicto": {"decision": "observar", "motivo": motivo, "politica_sugerida": "P02",
+                      "categoria_sugerida": "Peaje", "cuenta_sugerida": "CTA-6100"},
+    }
+    pagina.js(f"guardar(); mock.cola.push({{datos: {json.dumps(datos)}}}); enviar('Revisa el gasto')")
+    pagina.espera("Boolean(document.querySelector('.veredicto'))")
+
+    visible = pagina.js("$('conversacion').innerText")
+    assert comprobacion in visible and motivo not in visible
+    assert "Motivo informado por el asistente (no corroborado)" in visible
+    pagina.js("document.querySelector('.veredicto summary').click()")
+    assert motivo in pagina.js("document.querySelector('.veredicto').innerText")
+
+
+def test_detail_sensible_con_resultado_no_se_muestra_sin_filtrar(pagina):
+    extra = {"ruta": "revisar_gasto", "respuesta": "Error del flujo\nTexto interno"}
+    detalle = f"Authorization: Bearer token-ficticio (id_ejecucion: {ID})"
+    pagina.js(f"guardar(); preparar202({{datos: {{...terminal('error', {json.dumps(extra)}).datos, "
+              f"detail: {json.dumps(detalle)}}}}}); enviar('Revisa el gasto')")
+    pagina.espera("Boolean(document.querySelector('.etiqueta.error'))")
+    texto = pagina.js("$('conversacion').innerText")
+    assert f"(id_ejecucion: {ID})" in texto and "token-ficticio" not in texto and "Texto interno" not in texto
+    assert not pagina.js("Boolean(document.querySelector('.veredicto'))")
+
+
 def test_registro_solo_bajo_demanda_y_valores_reales_del_mock(pagina):
     fila = {
         "id_ejecucion": ID, "fecha": "2026-11-24T10:15:00-03:00", "ruta": "consulta_politica",

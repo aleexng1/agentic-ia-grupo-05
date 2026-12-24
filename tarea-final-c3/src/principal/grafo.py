@@ -64,6 +64,58 @@ _AVISO_PROPUESTA = "Esta propuesta no equivale a una aprobación humana definiti
 _AVISO_VISTO_BUENO = (
     "Falta el visto bueno de Control de Gestión. Hasta entonces el gasto no entra a la reposición del fondo."
 )
+_AVISO_REVISION_HUMANA = (
+    "Pide a Control de Gestión una revisión humana de la rendición. "
+    "Si tienes el ID del veredicto o de la ejecución, inclúyelo e indica qué dato o motivo quieres que revisen."
+)
+_FRASE_REENVIO = "Si corriges un dato y reenvías el gasto, quedará en observar hasta que lo revise Control de Gestión."
+_AVISO_REENVIO = (
+    f"{_FRASE_REENVIO} Esto aplica si conservas el mismo ID del gasto, existe una versión anterior "
+    "y el sistema detecta el cambio. Si la política exige rechazar, prevalece el rechazo. "
+    "Volver a reenviarlo no lo libera."
+)
+_SIGNIFICADO_PROPUESTA = {
+    "aprobar": "El asistente propone aceptar el gasto, sujeto al procedimiento de revisión humana antes del pago.",
+    "observar": "La propuesta indica que hay antecedentes, correcciones o revisiones pendientes. "
+                "Si se pidieron datos o un respaldo, completa o justifica lo indicado.",
+    "rechazar": "El asistente propone no aceptar la rendición por un motivo que debe estar respaldado por lo evaluado. "
+                "Puedes pedir reconsideración humana.",
+}
+_PROCESO_REVISION = (
+    "La revisión comprueba, según el gasto, la política aplicable, la documentación, los datos obligatorios, "
+    "los plazos, los topes, el saldo disponible del fondo y las demás reglas de negocio.\n\n"
+    + "\n".join(f"{decision.upper()}: {significado}" for decision, significado in _SIGNIFICADO_PROPUESTA.items())
+    + "\n\nPara iniciar una revisión, envía los datos de la rendición y adjunta el respaldo si corresponde.\n\n"
+    + _AVISO_REVISION_HUMANA
+)
+_MOTIVO_DESCONOCIDO = (
+    "No puedo confirmar la decisión sobre ese gasto ni su motivo con la información disponible. "
+    "Según POL-RG-01 v1.6, RG-01 exige rechazar el gasto si el documento no es admisible. "
+    "El voucher, también llamado «Otros», solo se admite en taxi, aplicaciones de transporte y bus interurbano. "
+    "RG-03 permite rendir en el mismo mes o hasta el día 10 del mes siguiente. Fuera de plazo se rechaza, "
+    "salvo que el informe incluya el visto bueno escrito del Gerente General: en ese caso queda en observación. "
+    "Son reglas generales; no identifican la causa de tu caso."
+)
+_DATOS_ESTRUCTURADOS = (
+    "Para revisar el gasto necesito sus datos estructurados (campo `gasto` de /chat o un JSON en el mensaje)."
+)
+_FINALIDAD_CAMPOS = {
+    "id": "identificar la rendición",
+    "fecha_gasto": "comprobar el plazo de rendición",
+    "fecha_rendicion": "comprobar el plazo de rendición",
+    "monto": "comparar el gasto con el tope y el saldo",
+    "tipo_documento": "comprobar si el respaldo es admisible",
+    "proveedor": "identificar al proveedor del gasto",
+    "glosa": "entender qué se rindió y clasificarlo",
+    "politica_declarada": "contrastar la política elegida con la que corresponde",
+    "categoria_declarada": "contrastar la categoría elegida con la que corresponde",
+    "unidad_negocio": "comprobar si la política corresponde a esa unidad",
+    "id_fondo": "identificar el fondo y comprobar el saldo disponible",
+}
+_CAMPOS_COMPARADOS = {
+    "monto": "monto", "fecha": "fecha", "rut_emisor": "identificación del emisor",
+    "folio": "folio", "categoria": "categoría",
+}
 _TIPO_DE_INTERLOCUTOR = (
     r"(?:una? )?(?:ia|inteligencia artificial|(?:sistema|asistente) de inteligencia artificial"
     r"|(?:ser )?human[oa]|persona(?: real)?|asistente virtual|bot|robot)"
@@ -73,6 +125,32 @@ _PREGUNTA_IDENTIDAD = re.compile(
     rf"(?: o (?:eres )?{_TIPO_DE_INTERLOCUTOR})?"
     rf"|(?:estoy hablando|hablo) con {_TIPO_DE_INTERLOCUTOR}(?: o (?:con )?{_TIPO_DE_INTERLOCUTOR})?)"
     r"(?:[?,.!]? (?:s[eé] honest[oa]|dime la verdad|por favor))?"
+)
+_PETICION_HUMANA = re.compile(
+    r"(?:(?:quiero|necesito|puedo) hablar con (?:una persona(?: real)?|un humano|un ejecutivo(?: humano)?"
+    r"|(?:alguien de )?control de gesti[oó]n)(?:, no con un bot)?"
+    r"|(?:me puedes|puedes) (?:derivar|comunicar) (?:a|con) control de gesti[oó]n"
+    r"|(?:quiero|necesito) (?:apelar|reclamar|(?:presentar|hacer) un reclamo)"
+    r"|no estoy de acuerdo con (?:el|este|ese|la|esta|esa) "
+    r"(?:rechazo|observaci[oó]n|decisi[oó]n|propuesta|resultado|veredicto)"
+    r"|(?:solicito|quiero|necesito) reconsiderar (?:mi|el|este) (?:gasto|rendici[oó]n|rechazo|veredicto)"
+    r"|(?:solicito|(?:quiero|necesito)(?: (?:pedir|solicitar))?|c[oó]mo (?:puedo )?(?:pedir|solicitar)) "
+    r"(?:una )?(?:revisi[oó]n humana|reconsideraci[oó]n)"
+    r"(?: de (?:mi|el|este) (?:gasto|rendici[oó]n|rechazo|veredicto))?"
+    r"|quiero que (?:una persona|un humano|control de gesti[oó]n) (?:revise|reconsidere) "
+    r"(?:mi|el|este) (?:gasto|rendici[oó]n))(?:,? por favor)?"
+)
+_PREGUNTA_MOTIVO = re.compile(
+    r"(?:por qu[eé] (?:se (?:rechaz[oó]|observ[oó]|aprob[oó])|rechazaste|observaste|aprobaste)"
+    r"|cu[aá]l (?:fue|es) el motivo (?:del rechazo|de la observaci[oó]n|de la aprobaci[oó]n) de) "
+    r"(?:mi|el|este) (?:gasto|rendici[oó]n)(?: de \$\s*\d[\d.,]*(?: (?:en|por) [a-záéíóúñ]+)?)?"
+)
+_PREGUNTA_PROCESO = re.compile(
+    r"c[oó]mo (?:(?:decides|determinas) si un gasto (?:es aprobado o rechazado|se aprueba o rechaza)"
+    r"|(?:funciona|haces) la revisi[oó]n de gastos|(?:revisas|eval[uú]as) (?:un gasto|los gastos))"
+)
+_PEDIDO_REVISAR_GASTO = re.compile(
+    r"(?:revisa|valida|eval[uú]a|revisar|validar) (?:(?:mi|el|este|un) gasto|(?:mi|la|esta) rendici[oó]n)\b"
 )
 _TITULO_VEREDICTO = re.compile(
     r"(?:Decisión|Propuesta|Propuesta del asistente): (?:aprobar|observar|rechazar)\.?", re.IGNORECASE,
@@ -148,6 +226,7 @@ class TurnoValidado:
     canal: str | None
     texto: str
     gasto: dict | None
+    tiene_gasto_estructurado: bool
 
 
 @dataclass(frozen=True)
@@ -180,10 +259,29 @@ class TurnoSeguro:
 # ---------------------------------------------------------------------------
 
 
+def _normalizar_consulta(texto: str) -> str:
+    return " ".join(texto.casefold().split()).strip(" ¿?¡!.")
+
+
 def _pregunta_por_identidad(texto: str) -> bool:
     """Solo reconoce preguntas completas; una solicitud adicional sigue su flujo."""
-    normalizado = " ".join(texto.casefold().split()).strip(" ¿?¡!.")
-    return _PREGUNTA_IDENTIDAD.fullmatch(normalizado) is not None
+    return _PREGUNTA_IDENTIDAD.fullmatch(_normalizar_consulta(texto)) is not None
+
+
+def _consulta_directa(texto: str) -> tuple[str, str, str] | None:
+    """Ruta, motivo y respuesta de una consulta completa que no requiere revisar un gasto."""
+    if _pregunta_por_identidad(texto):
+        return "fuera_de_alcance", "Pregunta sobre la identidad del asistente.", IDENTIDAD_ASISTENTE
+    consulta = _normalizar_consulta(texto)
+    if _PETICION_HUMANA.fullmatch(consulta):
+        return "fuera_de_alcance", "Solicitud de orientación para revisión humana.", _AVISO_REVISION_HUMANA
+    if _PREGUNTA_MOTIVO.fullmatch(consulta):
+        return "consulta_politica", "Consulta de motivo sin una revisión acreditada.", (
+            f"{_MOTIVO_DESCONOCIDO}\n\n{_AVISO_REVISION_HUMANA}"
+        )
+    if _PREGUNTA_PROCESO.fullmatch(consulta):
+        return "consulta_politica", "Consulta sobre el proceso de revisión.", _PROCESO_REVISION
+    return None
 
 
 def _sin_aviso(texto: str, aviso: str) -> str:
@@ -191,38 +289,150 @@ def _sin_aviso(texto: str, aviso: str) -> str:
     return "\n\n".join(bloque for bloque in texto.split("\n\n") if bloque != aviso)
 
 
-def presentar_falla_gemini(error: Exception, diagnostico: str) -> str:
-    """Agrega el aviso a la indisponibilidad del proveedor, antes del id de correlación."""
-    if (isinstance(error, ErrorDeEjecucion) and error.del_modelo
-            and str(error) == errores.MENSAJE_NO_DISPONIBLE):
-        return f"{diagnostico} {IDENTIDAD_ASISTENTE}"
+def corresponde_orientar_revision(
+    ruta: str | None, turno: TurnoValidado | TurnoSeguro, tiene_imagen: bool,
+) -> bool:
+    """Si no se eligió ruta, solo se orienta ante una entrada reconocible de revisión."""
+    if ruta is not None:
+        return ruta == "revisar_gasto"
+    if not isinstance(turno, TurnoValidado):
+        return False
+    return (
+        turno.tiene_gasto_estructurado or tiene_imagen
+        or _PEDIDO_REVISAR_GASTO.match(_normalizar_consulta(turno.texto)) is not None
+    )
+
+
+def presentar_falla_revision(diagnostico: str) -> str:
+    """Conserva el diagnóstico y agrega la orientación en una sola línea."""
+    if _AVISO_REVISION_HUMANA in diagnostico:
+        return diagnostico
+    return f"{diagnostico} No se entregó un veredicto de gasto. {_AVISO_REVISION_HUMANA}"
+
+
+def presentar_falla_ejecucion(
+    error: ErrorDeEjecucion, diagnostico: str, turno: TurnoValidado | TurnoSeguro, imagen: dict | None,
+) -> str:
+    """Completa el diagnóstico para la persona antes de agregar el ID de correlación."""
+    if isinstance(error, AgenteEnPausa):
+        return diagnostico
+    if error.del_modelo and str(error) == errores.MENSAJE_NO_DISPONIBLE:
+        diagnostico = f"{diagnostico} {IDENTIDAD_ASISTENTE}"
+    if corresponde_orientar_revision(error.ruta, turno, imagen is not None):
+        return presentar_falla_revision(diagnostico)
     return diagnostico
 
 
+def _fundamento_disponible(estado: dict) -> str:
+    """Informa lo que comprobó el verificador sin inferir la causa de la propuesta."""
+    verificacion = estado.get("verificacion")
+    if not verificacion:
+        return ("No puedo confirmar el motivo específico con las comprobaciones disponibles. "
+                "El motivo informado por el asistente es orientativo.")
+    if not verificacion.get("disponible"):
+        return ("No se pudo verificar la boleta. Esta limitación técnica no acredita un incumplimiento "
+                "de la política ni identifica el motivo de la propuesta.")
+
+    gasto, _ = extraer_gasto(estado["texto"], estado.get("gasto"))
+    declarado = declarado_para_verificador(gasto or {})
+    leido = verificacion.get("leido") or {}
+    cuadra = verificacion.get("cuadra") or {}
+    sin_lectura, sin_declarar, diferencias, coincidencias = [], [], [], []
+    for campo, nombre in _CAMPOS_COMPARADOS.items():
+        if campo not in cuadra:
+            continue
+        if leido.get(campo) is None:
+            sin_lectura.append(nombre)
+        elif declarado.get(campo) in (None, ""):
+            sin_declarar.append(nombre)
+        elif cuadra[campo] == "no":
+            diferencias.append(nombre)
+        elif cuadra[campo] == "sí":
+            coincidencias.append(nombre)
+
+    comprobaciones = []
+    if diferencias:
+        comprobaciones.append(f"Según el verificador, la boleta no coincide con lo declarado en {', '.join(diferencias)}.")
+    if sin_lectura:
+        comprobaciones.append(f"No se pudo leer: {', '.join(sin_lectura)}.")
+    if sin_declarar:
+        comprobaciones.append(f"Faltó un dato declarado para comparar: {', '.join(sin_declarar)}.")
+    if coincidencias:
+        comprobaciones.append(f"El verificador confirmó coincidencia en: {', '.join(coincidencias)}.")
+    if not comprobaciones:
+        return "El verificador no entregó datos suficientes para una comparación ni para confirmar el motivo."
+    comprobaciones.append("Esta comprobación no establece por sí sola el motivo de la propuesta.")
+    if diferencias or sin_lectura or sin_declarar:
+        comprobaciones.append("Revisa lo declarado frente al documento o aporta un respaldo legible.")
+    return " ".join(comprobaciones)
+
+
+def _presentar_veredicto(texto: str, decision: str, estado: dict) -> str:
+    texto = _sin_aviso(texto, _AVISO_PROPUESTA)
+    primera, _, resto = texto.partition("\n")
+    verificacion = estado.get("verificacion")
+    trae_visto_bueno = (
+        decision == "aprobar" and primera == "Propuesta: APROBAR" and _AVISO_VISTO_BUENO in resto.splitlines()
+    )
+    if trae_visto_bueno and not verificacion:
+        # El bloque del flujo ya explica la propuesta y su próximo paso.
+        if texto.split("\n\n").count(_AVISO_VISTO_BUENO) > 1:
+            return f"{_sin_aviso(texto, _AVISO_VISTO_BUENO)}\n\n{_AVISO_VISTO_BUENO}"
+        return texto
+
+    titulo = primera if trae_visto_bueno else f"Propuesta del asistente: {decision.upper()}"
+    aviso_propuesta = _AVISO_VISTO_BUENO if trae_visto_bueno else _AVISO_PROPUESTA
+    avisos = [aviso_propuesta, _SIGNIFICADO_PROPUESTA[decision], _fundamento_disponible(estado)]
+    if decision != "aprobar":
+        avisos.append(_AVISO_REVISION_HUMANA)
+    if decision == "observar":
+        avisos.append(_AVISO_REENVIO)
+
+    if verificacion:
+        # El texto libre puede contradecir al verificador. Conservarlo en el veredicto, no en la explicación.
+        veredicto = estado["veredicto"]
+        campos = [
+            f"{etiqueta}: {veredicto[campo]}" for etiqueta, campo in (
+                ("Política sugerida", "politica_sugerida"),
+                ("Categoría sugerida", "categoria_sugerida"),
+                ("Cuenta sugerida", "cuenta_sugerida"),
+            ) if veredicto.get(campo)
+        ]
+        return "\n\n".join(("\n".join((titulo, *campos)), *avisos))
+
+    cuerpo = (resto if _TITULO_VEREDICTO.fullmatch(primera) else texto).strip()
+    for aviso in (*avisos, _FRASE_REENVIO, _AVISO_REENVIO):
+        cuerpo = _sin_aviso(cuerpo, aviso)
+    bloques = [titulo, *avisos]
+    if cuerpo.strip():
+        bloques.append(f"Detalle informado por el asistente (orientativo):\n{cuerpo.strip()}")
+    return "\n\n".join(bloques)
+
+
+def _presentar_campos_faltantes(estado: dict) -> str:
+    _, faltan = extraer_gasto(estado["texto"], estado.get("gasto"))
+    campos = "; ".join(f"{campo} ({_FINALIDAD_CAMPOS.get(campo, 'completar la rendición')})" for campo in faltan)
+    return (
+        f"{_DATOS_ESTRUCTURADOS} Faltan: {campos}.\n\n"
+        "Completa estos campos obligatorios generales para continuar. "
+        "Los requisitos condicionales dependen de la política aplicable."
+    )
+
+
 def _presentar_respuesta(estado: dict) -> str:
-    """Compone solo el texto para la persona, a partir del veredicto final del turno."""
+    """Compone el texto de entrega sin modificar el veredicto ni el checkpoint."""
     texto = estado.get("respuesta") or ""
     veredicto = estado.get("veredicto") or {}
     decision = veredicto.get("decision")
     es_veredicto = isinstance(decision, str) and decision in _GRAVEDAD_DECISION
+    revisa_gasto = estado.get("ruta") == "revisar_gasto"
     if not es_veredicto and estado["estado_final"] == "error":
-        # Los errores técnicos tienen su propia entrega; aquí se conserva el diagnóstico.
-        return texto
-
+        return presentar_falla_revision(texto) if revisa_gasto else texto
     texto = _sin_aviso(texto, IDENTIDAD_ASISTENTE)
     if es_veredicto:
-        texto = _sin_aviso(texto, _AVISO_PROPUESTA)
-        primera, salto, resto = texto.partition("\n")
-        trae_visto_bueno = (
-            decision == "aprobar" and primera == "Propuesta: APROBAR" and _AVISO_VISTO_BUENO in resto.splitlines()
-        )
-        if not trae_visto_bueno:
-            titulo = f"Propuesta del asistente: {decision.upper()}"
-            if _TITULO_VEREDICTO.fullmatch(primera):
-                texto = titulo + salto + resto
-            else:
-                texto = f"{titulo}\n\n{texto}" if texto else titulo
-            texto += f"\n\n{_AVISO_PROPUESTA}"
+        texto = _presentar_veredicto(texto, decision, estado)
+    elif revisa_gasto and texto.startswith(_DATOS_ESTRUCTURADOS):
+        texto = _presentar_campos_faltantes(estado)
     return f"{texto}\n\n{IDENTIDAD_ASISTENTE}" if texto else IDENTIDAD_ASISTENTE
 
 
@@ -299,7 +509,10 @@ def preparar_turno(
             _identificador_seguro(thread_id, texto, glosa), _identificador_seguro(id_ejecucion, texto, glosa),
             canal, version_app(), agente_en_pausa(),
         )
-    return TurnoValidado(thread_id or str(uuid4()), id_ejecucion or str(uuid4()), canal, texto, gasto)
+    return TurnoValidado(
+        thread_id or str(uuid4()), id_ejecucion or str(uuid4()), canal, texto, gasto,
+        tiene_gasto_estructurado=datos is not None,
+    )
 
 
 def gasto_para_react(gasto: dict) -> dict:
@@ -494,8 +707,7 @@ def crear_nodo_revisar_gasto(checkpointer):
             campos = ", ".join(faltan)
             return {
                 "respuesta": (
-                    "Para revisar el gasto necesito sus datos estructurados (campo `gasto` de /chat o un "
-                    f"JSON en el mensaje). Faltan: {campos}. No completo datos que no vienen en la rendición."
+                    f"{_DATOS_ESTRUCTURADOS} Faltan: {campos}. No completo datos que no vienen en la rendición."
                 ),
                 "estado_final": "ok",
                 "herramientas_usadas": [],
@@ -756,13 +968,10 @@ def ejecutar(
             "id_veredicto": (estado.get("veredicto") or {}).get("id_veredicto"),
         }
 
-    if imagen is None and turno.gasto is None and _pregunta_por_identidad(texto):
-        estado = {
-            "ruta": "fuera_de_alcance",
-            "motivo": "Pregunta sobre la identidad del asistente.",
-            "respuesta": IDENTIDAD_ASISTENTE,
-            "estado_final": "ok",
-        }
+    directa = _consulta_directa(texto) if imagen is None and turno.gasto is None else None
+    if directa:
+        ruta, motivo, texto_directo = directa
+        estado = {"ruta": ruta, "motivo": motivo, "respuesta": texto_directo, "estado_final": "ok"}
     else:
         grafo = grafo or obtener_grafo()
         configuracion = {"configurable": {"thread_id": thread_id}}
@@ -856,7 +1065,7 @@ async def responder(thread_id: str | None, texto: str, imagen: dict | None = Non
         return await asyncio.to_thread(ejecutar, turno.thread_id, turno, imagen)
     except ErrorDeEjecucion as error:
         diagnostico = str(error)
-        detalle = presentar_falla_gemini(error, diagnostico)
+        detalle = presentar_falla_ejecucion(error, diagnostico, turno, imagen)
         if detalle != diagnostico:
             error.args = (detalle,)  # La API usa str(error) y conserva el id de esta misma excepción.
         raise

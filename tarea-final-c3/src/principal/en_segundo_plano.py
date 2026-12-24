@@ -73,7 +73,9 @@ _TOPE_GLOBAL = "La ejecución superó el tiempo máximo de"
 _NO_IMPLEMENTADO = re.compile(r"Flujo (\w+) todavía no implementado")
 
 
-def _con_id(texto: str, id_ejecucion: str) -> str:
+def _con_id(texto: str, id_ejecucion: str, orientar_revision: bool = False) -> str:
+    if orientar_revision:
+        texto = modulo_grafo.presentar_falla_revision(texto)
     return f"{texto} (id_ejecucion: {id_ejecucion})"
 
 
@@ -89,7 +91,9 @@ def _herramientas_fallidas(resultado: dict) -> str | None:
     return f"las herramientas {', '.join(nombres[:-1])} y {nombres[-1]} fallaron"
 
 
-def detalle_sin_veredicto(resultado: dict, id_ejecucion: str, tope_seg: float) -> str | None:
+def detalle_sin_veredicto(
+    resultado: dict, id_ejecucion: str, tope_seg: float, *, orientar_revision: bool = False,
+) -> str | None:
     """Mensaje para la persona cuando la ejecución terminó en "error" sin veredicto; None si no aplica.
 
     Usa solo lo que ya devuelve el grafo: `respuesta` (los mensajes fijos del ReAct y del grafo),
@@ -103,9 +107,10 @@ def detalle_sin_veredicto(resultado: dict, id_ejecucion: str, tope_seg: float) -
     ruta = resultado.get("ruta")
     if _TOPE_GLOBAL in respuesta:
         return _con_id(f"La ejecución superó el tiempo máximo de {tope_seg:g} s y se dio por terminada sin resultado."
-                       " No se entrega ningún veredicto; vuelve a intentarlo.", id_ejecucion)
+                       " No se entrega ningún veredicto; vuelve a intentarlo.", id_ejecucion, orientar_revision)
     if (encontrado := _NO_IMPLEMENTADO.search(respuesta)):
-        return _con_id(f"No se pudo completar: el flujo {encontrado.group(1)} todavía no está implementado.", id_ejecucion)
+        texto = f"No se pudo completar: el flujo {encontrado.group(1)} todavía no está implementado."
+        return _con_id(texto, id_ejecucion, orientar_revision)
     if ruta == "reposicion_fondo":
         # El flujo ya escribe «No se pudo generar la solicitud de reposición: …» (contratos §12).
         primera = ocultar_secretos(respuesta.strip().splitlines()[0][:300]) if respuesta.strip() else ""
@@ -125,7 +130,7 @@ def detalle_sin_veredicto(resultado: dict, id_ejecucion: str, tope_seg: float) -
         texto = f"{REVISION}: {herramienta}. {NO_REGISTRADO}"
     else:
         texto = f"{REVISION}: el modelo terminó sin emitir un veredicto. {NO_REGISTRADO}"
-    return _con_id(texto, id_ejecucion)
+    return _con_id(texto, id_ejecucion, orientar_revision)
 
 
 def detalle_de_falla(error: Exception, id_ejecucion: str) -> str:
@@ -180,9 +185,9 @@ def _terminar(id_ejecucion: str, estado: str, *, resultado: dict | None = None, 
         return True
 
 
-def _vencer(id_ejecucion: str, segundos: float) -> None:
+def _vencer(id_ejecucion: str, segundos: float, orientar_revision: bool) -> None:
     """Lo llama el temporizador del tope: si sigue en proceso, queda en "error" sin resultado."""
-    mensaje = f"{modulo_grafo.mensaje_tope(segundos)} (id_ejecucion: {id_ejecucion})"
+    mensaje = _con_id(modulo_grafo.mensaje_tope(segundos), id_ejecucion, orientar_revision)
     if _terminar(id_ejecucion, "error", detail=mensaje):
         datos = _EJECUCIONES.get(id_ejecucion, {})
         try:
@@ -198,11 +203,14 @@ def _trabajar(turno: modulo_grafo.TurnoValidado, imagen, limite: float, temporiz
         if time.monotonic() > limite:  # esperó en la cola más que el tope: ni siquiera se empieza
             return
         resultado = modulo_grafo.ejecutar(turno.thread_id, turno, imagen, limite=limite)
-        detail = detalle_sin_veredicto(resultado, id_ejecucion, modulo_grafo.tiempo_max_ejecucion_seg())
+        detail = detalle_sin_veredicto(
+            resultado, id_ejecucion, modulo_grafo.tiempo_max_ejecucion_seg(),
+            orientar_revision=resultado.get("ruta") == "revisar_gasto",
+        )
         if not _terminar(id_ejecucion, resultado.get("estado_final", "error"), resultado=resultado, detail=detail):
             _REGISTRO.warning("ejecución %s · terminó después del tope: se descarta su resultado", id_ejecucion)
     except modulo_grafo.ErrorDeEjecucion as error:
-        diagnostico = modulo_grafo.presentar_falla_gemini(error, _diagnostico_de_falla(error))
+        diagnostico = modulo_grafo.presentar_falla_ejecucion(error, _diagnostico_de_falla(error), turno, imagen)
         _terminar(id_ejecucion, "error", detail=_con_id(diagnostico, id_ejecucion))
     except router.MensajeInvalido as error:
         _terminar(id_ejecucion, "error", detail=str(error))
@@ -247,8 +255,9 @@ def lanzar(thread_id: str | None, texto: str, imagen: dict | None = None, gasto:
         return aceptado
 
     tope = modulo_grafo.tiempo_max_ejecucion_seg()
+    orientar_revision = modulo_grafo.corresponde_orientar_revision(None, turno, imagen is not None)
     _guardar(id_ejecucion, datos)
-    temporizador = threading.Timer(tope, _vencer, args=(id_ejecucion, tope))
+    temporizador = threading.Timer(tope, _vencer, args=(id_ejecucion, tope, orientar_revision))
     temporizador.daemon = True
     temporizador.start()
     _grupo().submit(_trabajar, turno, imagen, inicio + tope, temporizador)

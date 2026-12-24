@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#112c43">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-k2XIhQiq7Aa99/CroE2nfnM79fJ7LRDX2t32eF8R1iQ='; style-src 'sha256-WHNi7fao1yJiocnKRLlgXIl40rhr8v62xQBfpsrmiQQ='; connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Y7eVx5hDTc9fszaoZXj5+r34FjNhdf6NZafuq6UJkA0='; style-src 'sha256-WHNi7fao1yJiocnKRLlgXIl40rhr8v62xQBfpsrmiQQ='; connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
   <title>Rendiciones IA · Comercial Los Alerces SpA</title>
   <style>
     :root {
@@ -658,9 +658,13 @@
       if (datos.veredicto) {
         const v = datos.veredicto;
         const tarjeta = nodo("section", "", "veredicto");
+        const motivo = nodo("details", "");
+        motivo.append(nodo("summary", "Motivo informado por el asistente (no corroborado)"),
+          nodo("p", v.motivo || "No informado"));
         tarjeta.append(nodo("h3", "Propuesta del asistente"), nodo("span", DECISIONES[v.decision], `etiqueta ${v.decision}`),
-          campos([["Motivo", v.motivo || "No informado"], ["Política sugerida", v.politica_sugerida || "No informada"],
-            ["Categoría sugerida", v.categoria_sugerida || "No informada"], ["Cuenta sugerida", v.cuenta_sugerida || "No informada"]]));
+          campos([["Política sugerida", v.politica_sugerida || "No informada"],
+            ["Categoría sugerida", v.categoria_sugerida || "No informada"], ["Cuenta sugerida", v.cuenta_sugerida || "No informada"]]),
+          motivo);
         mensaje.append(tarjeta);
       }
       const detalles = nodo("details", "", "detalles");
@@ -807,8 +811,10 @@
               || (Object.hasOwn(datos, "ruta") && datos.ruta !== resultado.ruta)) {
             throw new ErrorCliente("Respuesta inválida: el resultado no coincide con la ejecución aceptada.");
           }
-          mostrarTerminal(solicitud, resultado,
-            resultado.estado_final === "error" ? detalleSeguro(resultado.respuesta, reflejos) || "El servidor informó un error." : resultado.respuesta);
+          const texto = resultado.estado_final === "error"
+            ? detalleSeguro(datos.detail, reflejos) || detalleSeguro(resultado.respuesta, reflejos) || "El servidor informó un error."
+            : resultado.respuesta;
+          mostrarTerminal(solicitud, resultado, texto);
         } else {
           const texto = (datos.estado === "error" && detalleSeguro(datos.detail, reflejos))
             || "El resultado completo no está disponible. Se muestra el estado informado por el registro; no reenvíes el gasto para consultarlo.";
