@@ -84,3 +84,32 @@ filtrado y el bloqueo de Python instalado antes de pytest. La falla al pasar arg
 impidió aplicar `-I -B` y la selección prevista. El proceso se detuvo antes de emitir el
 contador de intentos; esa corrida no acredita cero intentos. Sus archivos temporales se
 retiraron. La compatibilidad real con #163 y la re-auditoría siguen pendientes.
+
+## Integración con main de la etapa 1
+
+El merge `70662f6595361fc5a6b1ec19957516ae7a920f0c` incorporó #162 a #166 desde
+`bcb5186f590c68ee0761c80986169a52de282265`. #163 cambió el criterio de reposición:
+`leer_para_reposicion` selecciona por visto bueno vigente, no por la propuesta del agente.
+Los cuatro casos de reenvío fallaron al llegar a la lectura sin un doble de PostgreSQL
+configurado. Se ajustaron para recorrer `leer_para_reposicion` y `separar_para_reposicion`
+reales con filas simuladas.
+
+El reenvío igual quedó pendiente sin visto bueno y fue elegible con la aprobación de
+esa versión. El corregido y el observado reiterado siguieron pendientes con una aprobación
+de una versión anterior. El rechazo exigido por la política prevaleció y quedó fuera de
+ambas listas. Se conservaron las aserciones de decisión, escritura, correlación, saldo
+exacto y avisos. Los IDs de las versiones los proporcionó el doble; la prueba no acredita
+la persistencia ni el versionado real.
+
+| Corrida aislada | Resultado |
+|---|---|
+| Cinco casos después del merge, antes del ajuste | 5 fallos en 8,31 s: uno de TRA-001 y cuatro de TRA-002 |
+| Antes de recuperar el ID textual | 5 fallos de ID y 6 aprobadas en 5,35 s; los cinco casos TRA ajustados ya pasaban |
+| Después de recuperar el ID textual | 11 aprobadas en 5,23 s, incluidos los cinco casos TRA |
+| Regresión específica, 23 suites | **726 aprobadas**, 52 omitidas por PostgreSQL y 1 deseleccionada por Gemini en 59,37 s |
+
+Se verificaron los argumentos `-I -B` y los selectores antes de pytest. El lanzador no
+registró intentos no permitidos. Estos resultados corresponden a #162–#166, antes de
+integrar #167 y #168. Quedan pendientes las pruebas de persistencia con PostgreSQL local
+autorizado y la re-auditoría. El [ID textual](gen-007.md#integración-con-main-de-la-etapa-1)
+y la [validación HTTP y CSP](gen-017.md#integración-con-main-de-la-etapa-1) tienen evidencia propia.

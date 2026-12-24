@@ -431,6 +431,11 @@ def _presentar_respuesta(estado: dict) -> str:
     texto = _sin_aviso(texto, IDENTIDAD_ASISTENTE)
     if es_veredicto:
         texto = _presentar_veredicto(texto, decision, estado)
+        id_veredicto = veredicto.get("id_veredicto")
+        if isinstance(id_veredicto, str) and id_veredicto.strip():
+            referencia = f"Veredicto: {id_veredicto}"
+            if referencia not in texto.splitlines():
+                texto = f"{texto}\n\n{referencia}"
     elif revisa_gasto and texto.startswith(_DATOS_ESTRUCTURADOS):
         texto = _presentar_campos_faltantes(estado)
     return f"{texto}\n\n{IDENTIDAD_ASISTENTE}" if texto else IDENTIDAD_ASISTENTE

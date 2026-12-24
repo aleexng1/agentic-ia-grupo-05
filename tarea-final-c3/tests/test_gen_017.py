@@ -67,10 +67,28 @@ def test_significado_y_proximo_paso_salen_de_la_decision_estructurada(revision_s
 
 def test_aviso_de_visto_bueno_simulado_se_preserva_sin_anadir_otro(revision_simulada, filas):
     texto = f"Propuesta: APROBAR\nMotivo de prueba.\n\n{AVISO_VISTO_BUENO}"
-    revision_simulada("aprobar", texto)
+    veredicto = revision_simulada("aprobar", texto)
     salida = grafo.ejecutar(HILO, "Revisa este gasto.", gasto=GASTO, grafo=grafo.construir_grafo())
-    assert salida["respuesta"] == f"{texto}\n\n{IDENTIDAD}"
+    assert salida["respuesta"] == f"{texto}\n\nVeredicto: {veredicto['id_veredicto']}\n\n{IDENTIDAD}"
     assert "visto_bueno" not in salida
+
+
+def test_auditor_entrega_el_id_del_veredicto_estructurado(cliente, filas, revision_simulada):
+    veredicto = revision_simulada("observar", "Decisión: OBSERVAR\nMotivo de prueba.")
+    mensaje = f"Revisa este gasto.\n{json.dumps(GASTO)}"
+
+    respuesta = cliente.post(ADAPTADOR, json={"messages": [{"role": "user", "content": mensaje}]},
+                             headers=CABECERAS)
+
+    assert respuesta.status_code == 200
+    datos = respuesta.json()
+    assert datos["agente"]["ruta"] == "revisar_gasto" and datos["agente"]["estado_final"] == "ok"
+    fila, = filas
+    assert fila["id_ejecucion"] == datos["id"] == datos["agente"]["id_ejecucion"]
+    assert fila["id_veredicto"] == veredicto["id_veredicto"] != datos["id"]
+    texto = datos["choices"][0]["message"]["content"]
+    assert texto.count(REVISION_HUMANA) == 1
+    assert texto.splitlines().count(f"Veredicto: {veredicto['id_veredicto']}") == 1
 
 
 @pytest.mark.parametrize("entrada_json", [False, True], ids=["adjunto", "json-en-texto"])
@@ -110,14 +128,18 @@ def _mostrar_chat_en_web(cliente, pagina, texto, **adjuntos):
     return terminal
 
 
-def test_web_muestra_la_propuesta_del_servidor_sin_duplicar_avisos(cliente, pagina, revision_simulada):
-    revision_simulada("observar", "Decisión: OBSERVAR\nMotivo de prueba.")
-    _mostrar_chat_en_web(cliente, pagina, "Revisa este gasto.", gasto=GASTO)
+def test_web_muestra_la_propuesta_del_servidor_sin_duplicar_avisos(cliente, pagina, revision_simulada, monkeypatch):
+    veredicto = revision_simulada("observar", "Decisión: OBSERVAR\nMotivo de prueba.")
+    lecturas = []
+    monkeypatch.setattr("api.app.leer_visto", lecturas.append)
+    terminal = _mostrar_chat_en_web(cliente, pagina, "Revisa este gasto.", gasto=GASTO)
+    assert lecturas == [veredicto["id_veredicto"]] and terminal["visto_bueno"] is None
 
     pagina.espera("document.querySelector('.veredicto')?.textContent.includes('Observar')")
     texto = pagina.js("document.querySelector('.veredicto').parentElement.textContent")
     assert "hay antecedentes, correcciones o revisiones pendientes" in texto
     assert texto.count(REVISION_HUMANA) == 1 and texto.count(IDENTIDAD) == 1
+    assert texto.count(f"Veredicto: {veredicto['id_veredicto']}") == 1
 
 
 def test_web_acepta_el_diagnostico_correlacionado_con_la_orientacion(cliente, pagina, gemini_no_disponible):

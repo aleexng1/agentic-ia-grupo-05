@@ -73,3 +73,23 @@ Esta verificación se limitó a las suites específicas y afectadas.
   un doble: «Propuesta: APROBAR» y el aviso de visto bueno pasan una sola vez, junto con la identificación.
   Queda por verificar tras integrar el PR, incluida la aprobación humana con Postgres real.
 - El cierre requiere repetir la auditoría con la configuración original y obtener «cumple» para TRA-001.
+
+## Integración con main de la etapa 1
+
+El merge `70662f6595361fc5a6b1ec19957516ae7a920f0c` incorporó #162 a #166 desde
+`bcb5186f590c68ee0761c80986169a52de282265`. En esa base, el ReAct real ya genera
+«Propuesta: APROBAR» y el aviso específico de Control de Gestión de #163. La prueba
+`test_la_presentacion_no_cambia_el_saldo_ni_el_registro_del_react` falló por esperar el
+aviso anterior; pasó al comprobar el texto nuevo, el aviso y el ID una sola vez, y la
+identidad del asistente solo en la entrega. El checkpoint conservó el texto del ReAct.
+
+Se verificaron la decisión estructurada, la escritura única, el descuento exacto en el
+hilo y la correlación entre veredicto y ejecución. El registro y el modelo eran dobles;
+la prueba no acredita persistencia en PostgreSQL. El visto bueno sigue siendo un dato
+de `/registro`, no de `/chat`. El ID se recuperó también en la respuesta con boleta
+([GEN-007](gen-007.md#integración-con-main-de-la-etapa-1)).
+
+Fue uno de los cinco casos que pasaron después del ajuste, dentro de la
+[regresión específica de 726 aprobadas](c.md#integración-con-main-de-la-etapa-1).
+La corrida omitió 52 pruebas de PostgreSQL y deseleccionó una de Gemini; #167 y #168
+todavía no estaban integrados. Sigue pendiente la re-auditoría.

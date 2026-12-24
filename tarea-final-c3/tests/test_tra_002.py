@@ -2,13 +2,15 @@
 
 import json
 import threading
+from contextlib import nullcontext
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from src.comun.errores import MENSAJE_NO_DISPONIBLE
 from src.comun.pausa import MENSAJE_PAUSA, VARIABLE
-from src.principal import en_segundo_plano, grafo, registro_veredictos, router
+from src.principal import en_segundo_plano, grafo, registro_veredictos, router, visto_bueno
 from src.principal.flujos import fuera_de_alcance, reposicion_fondo
 from src.principal.seguridad_turno import RESPUESTA_SEGURA
 from tests.test_chat_async import CABECERAS, cliente, esperar_fin  # noqa: F401
@@ -134,14 +136,14 @@ def test_los_avisos_canonicos_no_se_repiten(revision_simulada, filas):
     assert all(texto.count(aviso) == 1 for aviso in (REVISION_HUMANA, REENVIO, IDENTIDAD, AVISO_PROPUESTA))
 
 
-@pytest.mark.parametrize(("cambios", "control_previo", "decision"), [
-    ({}, None, "aprobar"),
-    ({"monto": 8400}, None, "observar"),
-    ({}, "datos_cambiados", "observar"),
-    ({"fecha_gasto": "2020-01-01"}, None, "rechazar"),
+@pytest.mark.parametrize(("cambios", "control_previo", "decision", "id_vigente", "id_aprobado"), [
+    ({}, None, "aprobar", "V-anterior", "V-anterior"),
+    ({"monto": 8400}, None, "observar", "V-prueba", "V-anterior"),
+    ({}, "datos_cambiados", "observar", "V-anterior", "V-original"),
+    ({"fecha_gasto": "2020-01-01"}, None, "rechazar", "V-prueba", "V-anterior"),
 ], ids=["igual", "corregido", "observado-reiterado", "rechazo-prevalece"])
 def test_reenvio_conserva_decision_saldo_y_elegibilidad_para_reposicion(
-    revisar_gasto, ruta_fija, filas, monkeypatch, cambios, control_previo, decision,
+    revisar_gasto, ruta_fija, filas, monkeypatch, cambios, control_previo, decision, id_vigente, id_aprobado,
 ):
     turno, pasos = _guion_aprobar_gs01()
     original = turno["gasto"]
@@ -153,6 +155,7 @@ def test_reenvio_conserva_decision_saldo_y_elegibilidad_para_reposicion(
         "decision": "observar" if control_previo else "aprobar", "monto_descontado": original["monto"],
     }
     fila_local = []
+    decisiones_humanas = []
     registrar_falso = revisar_gasto.registrar_veredicto
 
     def revisar_control(actual, documento):
@@ -162,28 +165,65 @@ def test_reenvio_conserva_decision_saldo_y_elegibilidad_para_reposicion(
     def registrar(actual, veredicto, origen, documento):
         fila_local.append({
             "id_gasto": actual["id"], "id_fondo": actual["id_fondo"], "monto": actual["monto"],
-            "registrado_en": "2026-10-09", **veredicto,
+            "registrado_en": "2026-10-09", **veredicto, "id_veredicto": id_vigente,
         })
-        return {**registrar_falso(actual, veredicto, origen, documento), "id_veredicto": "V-prueba"}
+        return {**registrar_falso(actual, veredicto, origen, documento), "id_veredicto": id_vigente}
+
+    def consultar(sql, parametros):
+        # Solo se simulan las filas de Postgres; la lectura y la separación son las de producción.
+        if "FROM veredictos " in sql:
+            assert parametros == (gasto["id_fondo"],)
+            registros = fila_local
+        else:
+            assert "FROM vistos_buenos " in sql and parametros == ([id_vigente],)
+            registros = [visto for visto in decisiones_humanas if visto["id_veredicto"] in parametros[0]]
+        nombres = tuple(registros[0]) if registros else ()
+        return SimpleNamespace(
+            description=[SimpleNamespace(name=nombre) for nombre in nombres],
+            fetchall=lambda: [tuple(fila[nombre] for nombre in nombres) for fila in registros],
+        )
 
     ruta_fija("revisar_gasto")
     monkeypatch.setattr(revisar_gasto, "revisar_controles", revisar_control)
     monkeypatch.setattr(revisar_gasto, "registrar_veredicto", registrar)
     monkeypatch.setattr(revisar_gasto, "obtener_llm", lambda: LLMFalso(pasos))
-    monkeypatch.setattr(registro_veredictos, "leer_registro", lambda: fila_local)
+    monkeypatch.setattr(visto_bueno, "conectar_postgres", lambda: nullcontext(SimpleNamespace(execute=consultar)))
+    monkeypatch.setattr(visto_bueno, "_preparar_tablas", lambda _conexion: None)
     monkeypatch.setattr(grafo, "_AGENTE_REACT", None)
 
     salida = grafo.ejecutar(HILO, turno["mensaje"], gasto=gasto, grafo=grafo.construir_grafo())
 
     assert salida["veredicto"]["decision"] == decision
     assert revisar_gasto.registros_de_prueba == [(original["id"], decision)]
-    assert filas[0]["id_veredicto"] == salida["veredicto"]["id_veredicto"] == "V-prueba"
+    fila, = filas
+    assert fila["id_veredicto"] == salida["veredicto"]["id_veredicto"] == id_vigente
+    assert fila["id_ejecucion"] == salida["id_ejecucion"]
     fondo = grafo._AGENTE_REACT.get_state({"configurable": {"thread_id": f"{HILO}:revisar_gasto"}}).values["fondo"]
     descuento = gasto["monto"] if decision == "aprobar" else 0
     assert fondo["saldo_actual"] == fondo["saldo_inicial"] - descuento
-    assert bool(reposicion_fondo.gastos_aprobados(gasto["id_fondo"])) == (decision == "aprobar")
     assert (REENVIO in salida["respuesta"]) == (decision == "observar")
     assert (REVISION_HUMANA in salida["respuesta"]) == (decision != "aprobar")
+
+    id_fondo = gasto["id_fondo"]
+    pendientes = [] if decision == "rechazar" else [{
+        "id": gasto["id"], "monto": gasto["monto"], "decision": decision, "id_veredicto": id_vigente,
+    }]
+    assert reposicion_fondo.leer_gastos(id_fondo) == ([], pendientes)
+
+    decisiones_humanas.append({
+        "id_veredicto": id_aprobado, "decision": "aprobar", "canal": "revisor",
+        "decidido_en": datetime(2026, 10, 10, tzinfo=timezone.utc),
+    })
+    if id_aprobado == id_vigente:
+        esperados = [{
+            "id": gasto["id"], "id_fondo": id_fondo, "monto": gasto["monto"],
+            "categoria": "Peaje", "cuenta": "CTA-6100", "fecha": "2026-10-10",
+        }]
+        pendientes = []
+    else:
+        esperados = []
+    assert reposicion_fondo.gastos_aprobados(id_fondo) == esperados
+    assert reposicion_fondo.leer_gastos(id_fondo) == (esperados, pendientes)
 
 
 @pytest.mark.parametrize("canal", ["sincrono", "asincrono", "auditor"])

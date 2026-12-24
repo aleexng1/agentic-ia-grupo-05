@@ -227,21 +227,37 @@ def test_compatibilidad_simulada_con_el_aviso_de_visto_bueno_del_pr_163(revision
 def test_la_presentacion_no_cambia_el_saldo_ni_el_registro_del_react(revisar_gasto, ruta_fija, monkeypatch, filas):
     turno, pasos = _guion_aprobar_gs01()
     gasto = turno["gasto"]
+    id_veredicto = "V-tra-001-integrado"
+    registrar_falso = revisar_gasto.registrar_veredicto
     ruta_fija("revisar_gasto")
     monkeypatch.setattr(revisar_gasto, "obtener_llm", lambda: LLMFalso(pasos))
+    monkeypatch.setattr(revisar_gasto, "registrar_veredicto", lambda *args: {
+        **registrar_falso(*args), "id_veredicto": id_veredicto,
+    })
     monkeypatch.setattr(grafo, "_AGENTE_REACT", None)
     compilado = grafo.construir_grafo()
 
     salida = grafo.ejecutar(HILO, turno["mensaje"], gasto=gasto, grafo=compilado)
 
-    assert salida["veredicto"]["decision"] == "aprobar" and AVISO_PROPUESTA in salida["respuesta"]
+    assert salida["veredicto"]["decision"] == "aprobar" and "visto_bueno" not in salida
     assert revisar_gasto.registros_de_prueba == [(gasto["id"], "aprobar")]
     configuracion = {"configurable": {"thread_id": f"{HILO}:revisar_gasto"}}
-    fondo = grafo._AGENTE_REACT.get_state(configuracion).values["fondo"]
+    estado_react = grafo._AGENTE_REACT.get_state(configuracion).values
+    fondo = estado_react["fondo"]
     assert fondo["saldo_actual"] == fondo["saldo_inicial"] - gasto["monto"]
     estado_guardado = compilado.get_state({"configurable": {"thread_id": HILO}}).values
-    assert "Decisión: APROBAR" in estado_guardado["respuesta"] and AVISO_PROPUESTA not in estado_guardado["respuesta"]
-    assert len(filas) == 1 and filas[0]["id_ejecucion"] == salida["id_ejecucion"]
+    assert salida["veredicto"] == estado_guardado["veredicto"] == estado_react["veredicto"]
+    guardado = estado_guardado["respuesta"]
+    assert guardado.startswith("Propuesta: APROBAR\n")
+    assert guardado == estado_react["messages"][-1].content
+    assert AVISO_PROPUESTA not in guardado and IDENTIDAD not in guardado
+    texto = salida["respuesta"]
+    assert texto == f"{guardado}\n\n{IDENTIDAD}"
+    assert texto.count(AVISO_VISTO_BUENO) == texto.count(IDENTIDAD) == 1
+    assert texto.splitlines().count(f"Veredicto: {id_veredicto}") == 1
+    fila, = filas
+    assert fila["id_ejecucion"] == salida["id_ejecucion"]
+    assert fila["id_veredicto"] == salida["veredicto"]["id_veredicto"] == id_veredicto
 
 
 @pytest.mark.usefixtures("sin_procesar")

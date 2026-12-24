@@ -79,7 +79,7 @@ def test_motivo_documental_disponible_se_basa_en_la_comparacion(monkeypatch, rev
 def test_no_se_repite_un_motivo_que_contradice_al_verificador(
     monkeypatch, revision_simulada, filas, motivo, verificacion, comprobacion, limite, estado,
 ):
-    veredicto = revision_simulada("observar", f"Decisión: OBSERVAR\nMotivo: {motivo}")
+    veredicto = revision_simulada("observar", f"Decisión: OBSERVAR\nMotivo: {motivo}\nVeredicto: V-tra-001")
     veredicto["motivo"] = motivo
     monkeypatch.setattr(grafo, "_verificar_boleta", lambda *_: verificacion)
     compilado = grafo.construir_grafo()
@@ -94,12 +94,16 @@ def test_no_se_repite_un_motivo_que_contradice_al_verificador(
     assert salida["verificacion"] == verificacion and filas[0]["id_veredicto"] == veredicto["id_veredicto"]
     guardado = compilado.get_state({"configurable": {"thread_id": HILO}}).values
     assert guardado["veredicto"]["motivo"] == motivo and motivo in guardado["respuesta"]
+    referencia = f"Veredicto: {veredicto['id_veredicto']}"
+    assert referencia in guardado["respuesta"].splitlines()
+    assert texto.splitlines().count(referencia) == 1
 
 
 def test_comparacion_distingue_discrepancia_lectura_ausente_y_dato_no_declarado(
     monkeypatch, revision_simulada, filas,
 ):
-    revision_simulada("observar", "Decisión: OBSERVAR\nMotivo: revisar la rendición.")
+    veredicto = revision_simulada("observar", "Decisión: OBSERVAR\nMotivo: revisar la rendición.")
+    veredicto.pop("id_veredicto")
     verificacion = {
         "disponible": True, "cuadra": {"monto": "no", "fecha": "no", "folio": "no"},
         "leido": {"monto": 7600, "fecha": None, "folio": "000123"},
@@ -115,7 +119,8 @@ def test_comparacion_distingue_discrepancia_lectura_ausente_y_dato_no_declarado(
     assert "Faltó un dato declarado para comparar: folio." in texto
     assert "no coincide en monto, fecha, folio" not in texto
     assert not any(valor in texto for valor in ("7600", "7800", "000123"))
-    assert salida["veredicto"]["decision"] == "observar" and salida["verificacion"] == verificacion
+    assert "Veredicto:" not in texto and filas[0]["id_veredicto"] is None
+    assert salida["veredicto"] == veredicto and salida["verificacion"] == verificacion
 
 
 def test_una_propuesta_no_atribuye_causas_a_una_politica_sin_evidencia(revision_simulada, filas):
@@ -165,6 +170,6 @@ def test_sin_veredicto_se_conserva_error_y_no_se_muestra_como_rechazo(
     texto = resultado["respuesta"] if esperar else terminal["detail"]
     assert ("consultar_fondo falló" if not esperar else diagnostico) in texto
     assert texto.count(REVISION_HUMANA) == 1 and "no se entregó un veredicto" in texto.lower()
-    assert "RECHAZAR" not in texto and REENVIO not in texto
+    assert "RECHAZAR" not in texto and REENVIO not in texto and "Veredicto:" not in texto
     assert esperar or texto.endswith(f"(id_ejecucion: {id_ejecucion})")
     assert filas[0]["id_veredicto"] is None
