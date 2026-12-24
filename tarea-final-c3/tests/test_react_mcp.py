@@ -153,7 +153,7 @@ def revisar_gasto(monkeypatch):
 
     registros = []
 
-    def registrar_falso(gasto, veredicto):
+    def registrar_falso(gasto, veredicto, origen=None, documento=None):
         registros.append((gasto["id"], veredicto["decision"]))
         return {
             "antes": None,
@@ -165,6 +165,7 @@ def revisar_gasto(monkeypatch):
 
     monkeypatch.setattr(modulo, "_obtener_respaldo", lambda: None)  # sin depender del .env
     monkeypatch.setattr(modulo, "registrar_veredicto", registrar_falso)
+    monkeypatch.setattr(modulo, "revisar_controles", lambda *_a: None)
     monkeypatch.setattr(
         modulo,
         "juzgar_con_validacion",
@@ -206,7 +207,7 @@ def test_revision_completa_usa_consultar_fondo_por_mcp_y_cierra_ok(revisar_gasto
     assert resultado["pasos"] == 3
     assert resultado["veredicto"]["decision"] == esperado["decision"]
     assert resultado["veredicto"]["cuenta_sugerida"] == esperado["cuenta"]
-    assert resultado["respuesta"].startswith(f"Decisión: {esperado['decision'].upper()}")
+    assert resultado["respuesta"].startswith(f"Propuesta: {esperado['decision'].upper()}")
     assert revisar_gasto.registros_de_prueba == [(gasto["id"], esperado["decision"])]
 
     # La observación que vio el modelo es el fondo real que entregó el servidor MCP.

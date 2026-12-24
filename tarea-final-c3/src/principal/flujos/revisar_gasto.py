@@ -29,8 +29,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from src.comun.config import registrar_traza
-from src.comun.modelos import TEMPERATURA, obtener_llm
+from src.comun.config import registrar_traza, version_app
+from src.comun.modelos import TEMPERATURA, nombre_modelo, obtener_llm
 from src.comun.contrato import DECISIONES, MAX_PASOS, Decision, EstadoAgente, EstadoFondo, Gasto, Veredicto
 from src.comun.privacidad import ocultar_en_datos, ocultar_en_mensajes, ocultar_personales
 from src.comun.seguridad import AccionNoAutorizada, exigir_accion_permitida
@@ -51,7 +51,7 @@ from src.principal.herramientas.fondos import (
     resumen_fondo,
 )
 from src.conocimiento.rag.rag import buscar_politica
-from src.principal.registro_veredictos import registrar_veredicto
+from src.principal.registro_veredictos import registrar_veredicto, revisar_controles
 from src.principal.juez import PROMPT_SISTEMA, juzgar_con_validacion
 
 # Herramientas que el LLM puede pedir.
@@ -112,6 +112,9 @@ class EstadoRevision(EstadoAgente):
     verificacion: NotRequired[dict | None]  # respuesta del verificador A2A (o None si no hubo boleta)
     uso_respaldo: NotRequired[bool]  # True si respondió MODELO_RESPALDO en el ReAct o en el juez
     hora_limite: NotRequired[str | None]  # ISO UTC; pasada esa hora no se registra nada (contratos §11.1 ter)
+    origen: NotRequired[dict | None]  # {"id_ejecucion", "canal"}: se guardan con el veredicto (contratos §7)
+    documento: NotRequired[dict | None]  # {"rut_emisor", "folio"} declarados, para ver si se repite (contratos §15)
+    modelo: NotRequired[str | None]  # el que propuso el veredicto (principal o respaldo)
 
 
 MENSAJE_TIEMPO_AGOTADO = (
@@ -683,6 +686,15 @@ def construir_agente(checkpointer=None):
             )
             ajustes.append(f"las reglas exactas exigen {piso.upper()} ({reglas})")
 
+        # Controles del sistema (C3, puntos k y j), no reglas de la política. Van antes del juez para no gastar
+        # esa llamada, y solo endurecen: un «rechazar» de las reglas se mantiene.
+        control = revisar_controles(gasto, estado.get("documento"))
+        if control:
+            registrar_traza("control", {"gasto": gasto.get("id"), **control})
+            if veredicto["decision"] == "aprobar":
+                veredicto["decision"] = "observar"
+            ajustes.append(control["motivo"])
+
         if veredicto["decision"] == "aprobar":
             # 5.º argumento = solo_respaldo: si el principal ya falló en el ReAct, el juez va
             # directo al respaldo (respaldo «pegajoso»).
@@ -730,6 +742,8 @@ def construir_agente(checkpointer=None):
             ajustes.append(f"el fondo no permite aprobar ({error})")
             nuevo_fondo = aplicar_veredicto(fondo, gasto, veredicto)
 
+        # El agente solo propone una aprobación (AUD-10): quien aprueba es Control de Gestión.
+        titulo = "Propuesta" if veredicto["decision"] == "aprobar" else "Decisión"
         respuesta_ajustada = None
         if ajustes:
             veredicto["motivo"] += (
@@ -737,11 +751,15 @@ def construir_agente(checkpointer=None):
                 f"{'; '.join(ajustes)}.]"
             )
             respuesta_ajustada = (
-                f"Decisión: {veredicto['decision'].upper()}\n\n"
+                f"{titulo}: {veredicto['decision'].upper()}\n\n"
                 f"Ajusté la propuesta del agente ({propuesta.upper()}): {'; '.join(ajustes)}."
             )
 
-        registro = registrar_veredicto(gasto, veredicto)
+        # El que propuso el veredicto: el respaldo es «pegajoso», así que desde la primera falla propone él.
+        modelo = nombre_modelo(respaldo=bool(estado.get("uso_respaldo")))
+        origen = {**(estado.get("origen") or {}), "modelo": modelo, "version": version_app()}
+        registro = registrar_veredicto(gasto, veredicto, origen, estado.get("documento"))
+        veredicto["id_veredicto"] = registro.get("id_veredicto")
         registrar_traza(
             "fondo",
             {"antes": resumen_fondo(fondo), "despues": resumen_fondo(nuevo_fondo)},
@@ -756,8 +774,13 @@ def construir_agente(checkpointer=None):
                 "operacion": registro["operacion"],
             },
         )
+        cierre = f"\nVeredicto: {veredicto['id_veredicto']}" if veredicto["id_veredicto"] else ""
+        if veredicto["decision"] == "aprobar":
+            cierre += (
+                "\n\nFalta el visto bueno de Control de Gestión. Hasta entonces el gasto no entra a la reposición del fondo."
+            )
         respuesta_final = (
-            f"Decisión: {veredicto['decision'].upper()}\n"
+            f"{titulo}: {veredicto['decision'].upper()}\n"
             f"Política: {veredicto['politica_sugerida']}\n"
             f"Categoría: {veredicto['categoria_sugerida']}\n"
             f"Cuenta: {veredicto['cuenta_sugerida']}\n"
@@ -765,10 +788,11 @@ def construir_agente(checkpointer=None):
         )
         actualizaciones = {
             "uso_respaldo": bool(estado.get("uso_respaldo")) or bool(juicio.get("uso_respaldo")),
+            "modelo": modelo,
             "veredicto": veredicto,
             "fondo": nuevo_fondo,
             "clasificacion": {**clasificacion, "razon": veredicto["motivo"]},
-            "messages": [AIMessage(respuesta_ajustada or respuesta_final)],
+            "messages": [AIMessage((respuesta_ajustada or respuesta_final) + cierre)],
         }
         return actualizaciones
 
@@ -848,12 +872,17 @@ def conversar_con_caso(
     fondo: EstadoFondo | None = None,
     verificacion: dict | None = None,
     hora_limite: datetime | None = None,
+    origen: dict | None = None,
+    documento: dict | None = None,
 ) -> str:
-    """Inicia un turno con el gasto original y, opcionalmente, el fondo, la verificación A2A y la hora límite."""
+    """Inicia un turno con el gasto original y, si vienen, el fondo, la verificación A2A, la hora límite,
+    el origen y el documento."""
     estado_inicial = {
         "gasto": gasto,
         "verificacion": verificacion,
         "hora_limite": hora_limite.isoformat() if hora_limite else None,
+        "origen": origen,
+        "documento": documento,
     }
     if fondo is not None:
         estado_inicial["fondo"] = fondo
@@ -884,6 +913,8 @@ def revisar_caso(
     fondo: EstadoFondo | None = None,
     verificacion: dict | None = None,
     hora_limite: datetime | None = None,
+    origen: dict | None = None,
+    documento: dict | None = None,
 ) -> dict:
     """Revisa un gasto y devuelve lo que necesitan el router y la tabla `ejecuciones`.
 
@@ -892,7 +923,8 @@ def revisar_caso(
 
     Es la entrega del flujo revisar_gasto para Alex (docs/reparto.md):
         {"respuesta": str, "pasos": int, "herramientas_usadas": list[str],
-         "estado_final": "ok" | "fallback" | "bloqueado" | "error", "veredicto": Veredicto | None}
+         "estado_final": "ok" | "fallback" | "bloqueado" | "error", "veredicto": Veredicto | None,
+         "modelo": str | None}
     - "ok": cerró con un veredicto válido.
     - "fallback": cerró con veredicto, pero respondió el modelo de respaldo.
     - "bloqueado": el modelo pidió una acción fuera de ACCIONES_PERMITIDAS; no se ejecutó nada.
@@ -902,6 +934,10 @@ def revisar_caso(
     `verificacion`: la respuesta del verificador A2A, si hubo boleta. Si no cuadra o no se pudo
     verificar, una aprobación baja a "observar" ANTES de registrar el veredicto y tocar el fondo.
 
+    `origen`: {"id_ejecucion", "canal"} de esta ejecución; se guarda junto al veredicto.
+
+    `documento`: {"rut_emisor", "folio"} declarados con el gasto. El modelo no los recibe.
+
     El LLM solo lee mensajes: si `mensaje` no trae ya el gasto, se le agrega como JSON
     (igual que tarea-final-c1/pruebas/evaluar.py). El grafo igual valida y registra el
     gasto original del estado, no lo que diga el texto.
@@ -910,7 +946,7 @@ def revisar_caso(
     mensaje, gasto = ocultar_personales(mensaje), ocultar_en_datos(gasto)
     if MARCA_GASTO not in mensaje:
         mensaje = mensaje + MARCA_GASTO + json.dumps(gasto, ensure_ascii=False)
-    respuesta = conversar_con_caso(agente, mensaje, hilo, gasto, fondo, verificacion, hora_limite)
+    respuesta = conversar_con_caso(agente, mensaje, hilo, gasto, fondo, verificacion, hora_limite, origen, documento)
     estado = agente.get_state({"configurable": {"thread_id": hilo}}).values
     return {
         "respuesta": respuesta,
@@ -918,6 +954,7 @@ def revisar_caso(
         "herramientas_usadas": list(estado.get("herramientas_usadas", [])),
         "estado_final": estado_final_del_turno(estado),
         "veredicto": estado.get("veredicto"),
+        "modelo": estado.get("modelo"),
     }
 
 
@@ -968,6 +1005,9 @@ def _conversar_con_estado(agente, mensaje: str, hilo: str, estado_inicial: dict)
         "uso_respaldo": False,
         "verificacion": None,
         "hora_limite": None,
+        "origen": None,
+        "documento": None,
+        "modelo": None,
         "gasto": None,
         "clasificacion": None,
         "validacion": None,

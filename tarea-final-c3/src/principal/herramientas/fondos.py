@@ -64,20 +64,26 @@ def buscar_fondo(id_fondo: str | None) -> EstadoFondo | None:
 def revisar_saldo(fondo: EstadoFondo | None, gasto: Gasto) -> Incumplimiento | None:
     """RG-08: devuelve un incumplimiento si el monto supera el saldo disponible del fondo.
 
-    No revisa nada (devuelve None) si no hay fondo cargado, si el fondo es otro o si el
-    gasto ya fue aprobado antes (su monto ya está descontado).
+    No revisa nada (devuelve None) si no hay fondo cargado o si el fondo es otro. Si el gasto ya
+    fue aprobado antes, revisa solo la diferencia con lo ya descontado (Curso 3, punto k); si no se
+    sabe cuánto se descontó, no la supone: ese gasto queda en «observar» por otra vía (aplicar_veredicto).
     """
     if not fondo or fondo["id_fondo"] != gasto.get("id_fondo"):
         return None
-    if gasto.get("id") in fondo["gastos_aprobados"]:
-        return None
     monto = int(gasto.get("monto", 0))
+    detalle = f"El gasto de {_clp(monto)}"
+    if gasto.get("id") in fondo["gastos_aprobados"]:
+        descontado = fondo.get("descuentos", {}).get(gasto["id"])
+        if descontado is None:
+            return None
+        monto -= descontado
+        detalle = f"La diferencia de {_clp(monto)} con lo ya descontado por este gasto"
     if monto <= fondo["saldo_actual"]:
         return None
     efecto = leer_politica()["reglas"]["RG-08"]["efecto"] or "observar"
     return crear_incumplimiento(
         "RG-08",
-        f"El gasto de {_clp(monto)} supera el saldo disponible del fondo {fondo['id_fondo']} "
+        f"{detalle} supera el saldo disponible del fondo {fondo['id_fondo']} "
         f"({_clp(fondo['saldo_actual'])} de {_clp(fondo['saldo_inicial'])}).",
         efecto,
     )
@@ -98,18 +104,25 @@ def anexar_revision_saldo(validacion: Validacion, fondo: EstadoFondo | None, gas
 def aplicar_veredicto(fondo: EstadoFondo | None, gasto: Gasto, veredicto: Veredicto) -> EstadoFondo | None:
     """Devuelve el fondo actualizado después de decidir un gasto.
 
-    Si el gasto se aprueba, se descuenta su monto del saldo y se anota su id.
+    Si el gasto se aprueba, se descuenta su monto del saldo y se anotan su id y lo descontado.
     No modifica el fondo recibido: devuelve una copia nueva.
     Es idempotente: aplicar dos veces el mismo gasto aprobado no descuenta dos veces.
-    Lanza ValueError si se intenta aprobar un gasto de otro fondo, sin saldo (RG-08)
-    o sin fondo registrado (RG-10). Sin fondo y sin aprobar, devuelve None.
+    Lanza ValueError si se intenta aprobar un gasto de otro fondo, sin saldo (RG-08),
+    sin fondo registrado (RG-10) o ya aprobado con otro monto, o con uno que no se conoce (punto k).
+    Sin fondo y sin aprobar, devuelve None.
     """
     if fondo is None:
         if veredicto["decision"] == "aprobar":
             raise ValueError(f"RG-10: no se puede aprobar {gasto['id']}: el fondo '{gasto.get('id_fondo')}' no existe.")
         return None
     nuevo = copy.deepcopy(fondo)
-    if veredicto["decision"] != "aprobar" or gasto["id"] in nuevo["gastos_aprobados"]:
+    if veredicto["decision"] != "aprobar":
+        return nuevo
+    if gasto["id"] in nuevo["gastos_aprobados"]:
+        descontado = nuevo.get("descuentos", {}).get(gasto["id"])
+        if descontado != int(gasto["monto"]):
+            detalle = "no se sabe cuánto se descontó" if descontado is None else f"se descontaron {_clp(descontado)}"
+            raise ValueError(f"El gasto {gasto['id']} ya estaba aprobado y {detalle}: lo decide Control de Gestión.")
         return nuevo
     if gasto.get("id_fondo") != fondo["id_fondo"]:
         raise ValueError(f"El gasto {gasto['id']} es del fondo {gasto.get('id_fondo')}, no de {fondo['id_fondo']}.")
@@ -120,6 +133,7 @@ def aplicar_veredicto(fondo: EstadoFondo | None, gasto: Gasto, veredicto: Veredi
         )
     nuevo["saldo_actual"] -= int(gasto["monto"])
     nuevo["gastos_aprobados"].append(gasto["id"])
+    nuevo["descuentos"] = {**nuevo.get("descuentos", {}), gasto["id"]: int(gasto["monto"])}
     return nuevo
 
 

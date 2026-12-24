@@ -92,6 +92,14 @@ def forzar_fallo_a2a() -> bool:
 # ---------------------------------------------------------------------------
 
 
+def version_app() -> str | None:
+    """Versión publicada en Heroku (por ejemplo «v35»), o None si no se conoce.
+
+    Heroku define HEROKU_RELEASE_VERSION solo con `runtime-dyno-metadata` activado (docs/despliegue.md).
+    """
+    return os.getenv("HEROKU_RELEASE_VERSION", "").strip() or None
+
+
 def registrar_traza(evento: str, datos: dict) -> None:
     """Imprime un paso del agente de forma legible (qué pasó y con qué datos).
 

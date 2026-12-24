@@ -26,6 +26,8 @@ def base_limpia(monkeypatch):
     with registro.conectar_postgres() as conexion:
         conexion.execute("DROP TABLE IF EXISTS ejecuciones")
         conexion.execute("DROP TABLE IF EXISTS veredictos")
+        conexion.execute("DROP TABLE IF EXISTS versiones_veredicto")
+        conexion.execute("DROP TABLE IF EXISTS vistos_buenos")
     registro._tabla_lista = False
     yield
     registro._tabla_lista = False

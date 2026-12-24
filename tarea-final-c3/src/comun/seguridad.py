@@ -1,4 +1,4 @@
-"""Control de acceso: la API exige la clave API_KEY_SERVICIO en la cabecera X-API-Key.
+"""Control de acceso: la API exige la clave de un canal (web, auditor o revisor) en X-API-Key.
 
 Origen: copiado de taller-02-c2 (allí la variable se llamaba CLAVE_API).
 
@@ -27,8 +27,12 @@ from src.comun.registro import obtener_registro
 CABECERA = "X-API-Key"
 METODOS_PROTEGIDOS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # Los clientes compatibles con OpenAI (el portal del Agente Auditor) mandan la clave como
-# «Authorization: Bearer <clave>». Solo se acepta así en esta ruta; es la misma API_KEY_SERVICIO.
+# «Authorization: Bearer <clave>». Solo se acepta así en esta ruta; valen las mismas claves.
 RUTAS_CON_BEARER = frozenset({"/v1/chat/completions"})
+
+# Una clave por canal (Curso 3, punto f). El canal que se registra sale de la clave usada, nunca de lo
+# que diga el mensaje. Un canal sin clave configurada queda cerrado.
+CLAVES_POR_CANAL = {"web": "API_KEY_SERVICIO", "auditor": "API_KEY_AUDITOR", "revisor": "API_KEY_REVISOR"}
 
 MENSAJE_FALTA = "Falta la clave de acceso. Envíala en la cabecera X-API-Key."
 MENSAJE_INCORRECTA = "La clave de acceso es incorrecta."
@@ -45,22 +49,34 @@ def clave_configurada() -> str:
     return os.getenv("API_KEY_SERVICIO", "").strip()
 
 
-def revisar_clave(recibida: bytes | str | None) -> tuple[int, str] | None:
-    """Compara la clave recibida con API_KEY_SERVICIO.
+def canal_de_clave(recibida: bytes | str | None) -> str | None:
+    """Canal dueño de la clave recibida, o None si no es de ninguno.
 
-    Devuelve None si es correcta, o (código HTTP, mensaje) si hay que rechazar.
-    La comparación usa secrets.compare_digest para no revelar la clave por el tiempo
-    que tarda en fallar.
+    Compara con todas, sin cortar en la primera, y con secrets.compare_digest: el tiempo que tarda no
+    dice cuál coincide. Si dos canales tienen la misma clave, gana el primero («web»).
     """
-    esperada = clave_configurada()
-    if not esperada:
-        return 503, MENSAJE_SIN_CONFIGURAR
     if isinstance(recibida, str):
         recibida = recibida.encode("utf-8")
     recibida = (recibida or b"").strip()
-    if not recibida:
+    canales = []
+    for canal, variable in CLAVES_POR_CANAL.items():
+        esperada = os.getenv(variable, "").strip()
+        if esperada and secrets.compare_digest(recibida, esperada.encode("utf-8")):
+            canales.append(canal)
+    return canales[0] if canales else None
+
+
+def revisar_clave(recibida: bytes | str | None) -> tuple[int, str] | None:
+    """Comprueba que la clave recibida sea la de algún canal (CLAVES_POR_CANAL).
+
+    Devuelve None si es correcta, o (código HTTP, mensaje) si hay que rechazar.
+    Sin API_KEY_SERVICIO el servidor rechaza todo (503), aunque las otras claves existan.
+    """
+    if not clave_configurada():
+        return 503, MENSAJE_SIN_CONFIGURAR
+    if not (recibida or b"").strip():
         return 401, MENSAJE_FALTA
-    if not secrets.compare_digest(recibida, esperada.encode("utf-8")):
+    if canal_de_clave(recibida) is None:
         return 401, MENSAJE_INCORRECTA
     return None
 
@@ -101,6 +117,7 @@ class ControlDeAcceso:
                 respuesta = JSONResponse(status_code=codigo, content={"detail": mensaje})
                 await respuesta(scope, receive, send)
                 return
+            scope.setdefault("state", {})["canal"] = canal_de_clave(recibida)  # request.state.canal
         await self.app(scope, receive, send)
 
 

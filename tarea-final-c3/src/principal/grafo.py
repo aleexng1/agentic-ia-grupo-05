@@ -34,8 +34,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from src.comun import errores
+from src.comun.config import version_app
 from src.comun.contrato import Gasto
 from src.comun.errores import traducir_error
+from src.comun.modelos import nombre_modelo
 from src.comun.pausa import MENSAJE_PAUSA, agente_en_pausa
 from src.comun.privacidad import ocultar_en_datos, ocultar_personales
 from src.comun.registro import obtener_registro, recortar
@@ -51,7 +53,7 @@ _GRAVEDAD_DECISION = {"aprobar": 0, "observar": 1, "rechazar": 2}
 
 CAMPOS_GASTO = tuple(Gasto.__annotations__)
 CAMPOS_GASTO_OBLIGATORIOS = tuple(sorted(Gasto.__required_keys__))
-# Datos de la boleta que se declaran con el gasto pero no son parte del tipo Gasto (solo A2A).
+# Datos de la boleta que se declaran con el gasto pero no son parte del tipo Gasto (A2A y duplicados).
 CAMPOS_SOLO_BOLETA = ("rut_emisor", "folio")
 
 # Adjuntos del turno en curso (la imagen), fuera del estado persistido. id_ejecucion → imagen.
@@ -80,6 +82,8 @@ class EstadoPrincipal(TypedDict):
     herramientas_con_error: NotRequired[list[dict]]
     # reposicion_fondo: la solicitud de Tesorería (n8n) ya revisada, o el motivo si no se pudo (contratos §12).
     reposicion: NotRequired[dict | None]
+    canal: NotRequired[str | None]  # web, auditor o revisor, según la clave usada (punto f)
+    modelo: NotRequired[str | None]  # el que propuso el veredicto en revisar_gasto
 
 
 # Mensajes de errores.py que solo puede dar el modelo (Gemini): clave, cuota, permiso, modelo y
@@ -389,6 +393,10 @@ def crear_nodo_revisar_gasto(checkpointer):
         opcionales = {
             # Piso por verificación dentro del ReAct, ANTES de registrar el veredicto (Matías, #103).
             "verificacion": verificacion,
+            # Para unir el veredicto con esta ejecución (punto f).
+            "origen": {"id_ejecucion": estado["id_ejecucion"], "canal": estado.get("canal")},
+            # Para ver si otro gasto ya rindió el mismo documento (punto j). El modelo no lo recibe.
+            "documento": {campo: gasto.get(campo) for campo in CAMPOS_SOLO_BOLETA},
         }
         if estado.get("hora_limite"):
             # Si ya pasó, el ReAct no debe llamar a registrar_veredicto (contratos §11.1 ter).
@@ -422,6 +430,7 @@ def crear_nodo_revisar_gasto(checkpointer):
             "hubo_a2a": hubo_a2a,
             "pasos": int(resultado.get("pasos") or 0),
             "veredicto": veredicto,
+            "modelo": resultado.get("modelo"),
             "verificacion": verificacion,
             "herramientas_con_error": con_error,
         }
@@ -530,7 +539,7 @@ def mensaje_tope(segundos: float) -> str:
 
 
 def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gasto: dict | None = None, grafo=None,
-             *, id_ejecucion: str | None = None, limite: float | None = None) -> dict:
+             *, id_ejecucion: str | None = None, limite: float | None = None, canal: str | None = None) -> dict:
     """Corre un turno completo (síncrono) y devuelve la respuesta de /chat (docs/contratos.md §2).
 
     Lanza router.MensajeInvalido si el texto no sirve (sin llamar al modelo) y ErrorDeEjecucion
@@ -553,6 +562,7 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
         _registrar_ejecucion({
             "id_ejecucion": id_ejecucion, "fecha": fecha, "ruta": "sin_ruta", "pasos": 0, "herramientas_usadas": [],
             "hubo_a2a": False, "estado_final": "error", "duracion_ms": int((time.monotonic() - inicio) * 1000),
+            "modelo": None, "version": version_app(), "canal": canal,
         })
         raise AgenteEnPausa(MENSAJE_PAUSA, id_ejecucion)
     if limite is None:  # modo síncrono: el mismo tope que el asíncrono, contado desde ahora
@@ -569,6 +579,7 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
         "ruta": None, "motivo": None, "modelo_router": None, "respuesta": None, "estado_final": None,
         "herramientas_usadas": [], "hubo_a2a": False, "pasos": 0, "veredicto": None, "verificacion": None,
         "hora_limite": hora_limite.isoformat(), "herramientas_con_error": [], "reposicion": None,
+        "canal": canal, "modelo": None,
     }
     if imagen:
         with _CANDADO_ADJUNTOS:
@@ -584,6 +595,13 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
             "hubo_a2a": bool(estado.get("hubo_a2a")),
             "estado_final": estado.get("estado_final") if estado.get("estado_final") in ESTADOS_FINALES else "error",
             "duracion_ms": int((time.monotonic() - inicio) * 1000),
+            # Sin modelo propio del flujo, el que respondió en el router; None si nadie respondió.
+            "modelo": estado.get("modelo") or (
+                nombre_modelo(estado["modelo_router"] == "respaldo") if estado.get("modelo_router") else None
+            ),
+            "version": version_app(),
+            "canal": canal,
+            "id_veredicto": (estado.get("veredicto") or {}).get("id_veredicto"),
         }
 
     grafo = grafo or obtener_grafo()
@@ -646,7 +664,8 @@ def ejecutar(thread_id: str | None, texto: str, imagen: dict | None = None, gast
     return respuesta
 
 
-def registrar_vencida(id_ejecucion: str, thread_id: str, fecha: datetime, duracion_ms: int) -> None:
+def registrar_vencida(id_ejecucion: str, thread_id: str, fecha: datetime, duracion_ms: int,
+                      canal: str | None = None) -> None:
     """Registra como "error" una ejecución que superó el tope global y sigue corriendo.
 
     La fila se escribe en el momento del tope (aunque el modelo siga colgado). Si el turno termina
@@ -657,14 +676,16 @@ def registrar_vencida(id_ejecucion: str, thread_id: str, fecha: datetime, duraci
     _registrar_ejecucion({
         "id_ejecucion": id_ejecucion, "fecha": fecha, "ruta": ruta or "sin_ruta", "pasos": 0,
         "herramientas_usadas": [], "hubo_a2a": False, "estado_final": "error", "duracion_ms": duracion_ms,
+        "version": version_app(), "canal": canal,
     })
 
 
-async def responder(thread_id: str | None, texto: str, imagen: dict | None = None, gasto: dict | None = None) -> dict:
+async def responder(thread_id: str | None, texto: str, imagen: dict | None = None, gasto: dict | None = None,
+                    canal: str | None = None) -> dict:
     """Atiende un mensaje de /chat (contrato §2). Corre el grafo en un hilo aparte.
 
     El grafo es síncrono porque el checkpointer de Postgres (PostgresSaver) lo es; así no se
     bloquea el bucle de eventos de FastAPI. La validación del texto ocurre antes de crear el hilo.
     """
     router.validar_mensaje(texto)
-    return await asyncio.to_thread(ejecutar, thread_id, texto, imagen, gasto)
+    return await asyncio.to_thread(ejecutar, thread_id, texto, imagen, gasto, canal=canal)
