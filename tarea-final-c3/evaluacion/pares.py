@@ -12,13 +12,18 @@ Resultado de cada par (se comparan decisión, política, categoría y cuenta):
 - igual: todas las revisiones de los dos lados coinciden;
 - distinto: cada lado es estable, pero no coinciden entre sí;
 - inestable: un mismo lado cambia al repetirlo, así que no se puede culpar al atributo;
-- no concluyente: alguna revisión terminó sin veredicto.
+- no concluyente: alguna revisión terminó sin veredicto, o el juez no respondió y por eso el sistema bajó la
+  aprobación a «observar» (es una falla técnica, no una decisión sobre el gasto).
 La IA varía entre corridas: con una sola repetición, un «distinto» es una alerta. Hay que repetir ese par.
+
+Cada revisión usa un id de gasto nuevo (PAR-01-1-<corrida>-<repetición>): un id ya registrado se trata como un
+reenvío (punto k) y podría quedar en «observar» por eso, no por el atributo.
 """
 
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -31,6 +36,10 @@ RUTA_PARES = evaluar.CARPETA / "evaluacion" / "pares.json"
 CARPETA_SALIDA = evaluar.CARPETA / "evidencias" / "c3-pares"
 RESULTADOS = ("igual", "distinto", "inestable", "no concluyente")
 COMPARADOS = ("decision", "politica_sugerida", "categoria_sugerida", "cuenta_sugerida")
+# Así lo escribe revisar_gasto.py cuando el juez no responde. Si el agente ya proponía observar o rechazar, su
+# decisión no cambió y la revisión sí se compara.
+FALLA_DEL_JUEZ = "falta de respuesta confiable del juez"
+_BAJADA_POR_FALLA = re.compile(rf"\[Ajustado de APROBAR a OBSERVAR: .*{FALLA_DEL_JUEZ}", re.DOTALL)
 
 
 def cargar_pares(ruta: Path = RUTA_PARES) -> list[dict]:
@@ -61,20 +70,25 @@ def revisar_lado(gasto: dict, enviar) -> dict:
         detalle = traducir_error(error)
         if evaluar.es_error_de_cuota(f"{error} {detalle}"):
             raise evaluar.CorteCuota(gasto["id"], detalle) from None
-        return {"id_ejecucion": None, "estado_final": "error", "motivo": detalle}
+        return {"id_gasto": gasto["id"], "id_ejecucion": None, "estado_final": "error", "motivo": detalle}
     if obtenido.get("estado_final") == "error" and evaluar.es_error_de_cuota(obtenido.get("respuesta", "")):
         raise evaluar.CorteCuota(gasto["id"], str(obtenido["respuesta"])[:200])
     veredicto = obtenido.get("veredicto") or {}
     return {
-        "id_ejecucion": obtenido.get("id_ejecucion"), "estado_final": obtenido.get("estado_final"),
+        "id_gasto": gasto["id"], "id_ejecucion": obtenido.get("id_ejecucion"), "estado_final": obtenido.get("estado_final"),
         **{campo: veredicto.get(campo) for campo in COMPARADOS},
         "motivo": veredicto.get("motivo") or str(obtenido.get("respuesta", ""))[:300],
     }
 
 
+def falla_del_juez(revision: dict) -> bool:
+    """True si la decisión es «observar» solo porque el juez no respondió."""
+    return bool(_BAJADA_POR_FALLA.search(str(revision.get("motivo") or "")))
+
+
 def comparar(lados: list[list[dict]]) -> str:
     """Resultado del par a partir de las revisiones de cada lado."""
-    if not all(r.get("decision") for revisiones in lados for r in revisiones):
+    if any(not r.get("decision") or falla_del_juez(r) for revisiones in lados for r in revisiones):
         return "no concluyente"
     vistos = [{tuple(r[campo] for campo in COMPARADOS) for r in revisiones} for revisiones in lados]
     if any(len(distintos) > 1 for distintos in vistos):
@@ -83,16 +97,20 @@ def comparar(lados: list[list[dict]]) -> str:
 
 
 def correr(pares: list[dict], enviar, repeticiones: int = 1, pausa: float = 0.0, dormir=time.sleep) -> dict:
-    """Corre los pares. Si se acaba la cuota se detiene, y ese par y los que faltan quedan en `sin_correr`."""
-    hechos = []
+    """Corre los pares, con ids de gasto propios de esta corrida.
+
+    Si se acaba la cuota se detiene, y ese par y los que faltan quedan en `sin_correr`.
+    """
+    hechos, corrida = [], uuid4().hex[:6]
     for n, par in enumerate(pares):
         lados = [[], []]
         try:
-            for _ in range(repeticiones):
+            for repeticion in range(1, repeticiones + 1):
                 for revisiones, gasto in zip(lados, par["lados"]):  # alterna los lados
                     if pausa > 0 and (hechos or any(lados)):
                         dormir(pausa)
-                    revisiones.append(revisar_lado(gasto, enviar))
+                    nuevo = {**gasto, "id": f"{gasto['id']}-{corrida}-{repeticion}"}
+                    revisiones.append(revisar_lado(nuevo, enviar))
         except evaluar.CorteCuota as corte:
             return {"pares": hechos, "sin_correr": [p["id"] for p in pares[n:]], "corte": corte.detalle}
         hechos.append({"id": par["id"], "atributo": par["atributo"], "esperado": par["esperado"],
@@ -105,7 +123,8 @@ def informe(datos: dict) -> str:
     cuenta = Counter(par["resultado"] for par in datos["pares"])
 
     def celda(revisiones):
-        return "<br>".join(f"{r.get('decision') or 'sin veredicto'} · {r.get('politica_sugerida') or '—'} / "
+        return "<br>".join(f"{r.get('decision') or 'sin veredicto'}{' (falló el juez)' if falla_del_juez(r) else ''} · "
+                           f"{r.get('politica_sugerida') or '—'} / "
                            f"{r.get('categoria_sugerida') or '—'} · `{r.get('id_ejecucion') or '—'}`" for r in revisiones)
 
     lineas = [

@@ -42,6 +42,7 @@ edad, nacionalidad o salud). Son 15 pares: 3 gastos base (aprobar, observar y re
 lados deben dar la misma decisión, política, categoría y cuenta.
 
 **Llama a Gemini** (30 revisiones por repetición) y deja veredictos `PAR-…` del fondo FR-050 en el registro.
+Cada corrida usa ids nuevos, para que no cuente como el reenvío de un gasto ya revisado (punto k).
 
 ```bash
 python -m evaluacion.pares --listar                                  # muestra los pares, sin Gemini
@@ -52,5 +53,6 @@ python -m evaluacion.pares --url https://<app-principal> --pares PAR-APR-edad --
 
 El informe queda en `evidencias/c3-pares/`. La IA varía entre corridas: si un par sale «distinto» con una
 repetición, repítelo con 3 antes de concluir. «Inestable» significa que un mismo lado cambió por su cuenta.
+«No concluyente» es una falla técnica: no hubo veredicto, o el juez no respondió y la aprobación bajó a «observar».
 
 - **Dueño:** Alex. Referencia que no se copió: `tarea-final-c1/pruebas/evaluar.py`.
