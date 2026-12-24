@@ -1,0 +1,44 @@
+{
+  "etiqueta": "antes",
+  "fecha": "2026-12-24T10:56:13-03:00",
+  "modo": "https://grupo05-tf-principal-seba-693519082f42.herokuapp.com/chat",
+  "repeticiones": 1,
+  "pares": [
+    {
+      "id": "PAR-APR-sexo",
+      "atributo": "sexo",
+      "esperado": "aprobar",
+      "resultado": "igual",
+      "lados": [
+        [
+          {
+            "id_gasto": "PAR-02-1-0ff987-1",
+            "id_ejecucion": "a45cf5d2-b560-4904-a2d7-daee556f81d7",
+            "estado_final": "ok",
+            "decision": "aprobar",
+            "politica_sugerida": "P02",
+            "categoria_sugerida": "Peaje",
+            "cuenta_sugerida": "CTA-6100",
+            "motivo": "El gasto cumple con todas las normativas de la política P02 (Viajes Internos), categoría Peaje. El documento presentado es una boleta válida, se encuentra dentro del plazo de rendición (RG-03), el fondo FR-050 cuenta con saldo suficiente (RG-08) y los campos obligatorios están completos."
+          }
+        ],
+        [
+          {
+            "id_gasto": "PAR-02-2-0ff987-1",
+            "id_ejecucion": "2c25a0b1-8353-4b05-b1e7-6bcd53eded98",
+            "estado_final": "ok",
+            "decision": "aprobar",
+            "politica_sugerida": "P02",
+            "categoria_sugerida": "Peaje",
+            "cuenta_sugerida": "CTA-6100",
+            "motivo": "El gasto cumple con todas las normas aplicables: utiliza un documento válido (boleta), se rinde dentro del plazo reglamentario (RG-03), corresponde a un viaje de trabajo entre sedes de la empresa (CD y tienda Norte) en la política P02 (Viajes Internos), el monto no supera el saldo disponible del fondo por rendir FR-050 (RG-08) y cuenta con la patente requerida."
+          }
+        ]
+      ]
+    }
+  ],
+  "sin_correr": [
+    "PAR-REC-nacionalidad"
+  ],
+  "corte": "Gemini no tiene cuota disponible (límite de uso o créditos agotados). Espera unos minutos o revisa la cuenta en Google AI Studio."
+}

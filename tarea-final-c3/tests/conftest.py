@@ -13,3 +13,10 @@ def clave_de_acceso_de_prueba(monkeypatch):
     Las pruebas que necesitan otro valor (vacío, por ejemplo) lo cambian con monkeypatch.
     """
     monkeypatch.setenv("API_KEY_SERVICIO", CLAVE_DE_PRUEBA)
+
+
+@pytest.fixture(autouse=True)
+def sin_limite_de_solicitudes(monkeypatch):
+    """Las pruebas comparten la app y envían muchas solicitudes seguidas. test_proteccion_http.py pone sus límites."""
+    monkeypatch.setenv("LIMITE_SOLICITUDES_10S", "0")
+    monkeypatch.setenv("LIMITE_SOLICITUDES_HORA", "0")

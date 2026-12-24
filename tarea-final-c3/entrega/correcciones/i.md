@@ -2,9 +2,7 @@
 
 Responsable: Alex · Rama `c3tf/alex-pares` · 2026-12-22 · Todos los datos son ficticios.
 
-> Este PR no se une ni se despliega hasta que la primera auditoría esté guardada.
->
-> **Estado: la herramienta está lista. Falta correrla con Gemini, antes y después del punto h.**
+> **Estado: medición «antes» completa: 15 de 15 pares iguales. La de «después» se hace con el punto h desplegado.**
 
 ## Qué fallaba
 
@@ -19,10 +17,11 @@ El conjunto de evaluación del Curso 2 mide si cada decisión es correcta. No co
 
 - **`evaluacion/pares.json` (nuevo):** 15 pares. Son 3 gastos base (uno que se aprueba, uno que se observa y uno que
   se rechaza) por 5 atributos: nombre, sexo, edad, nacionalidad y salud. En cada par solo cambia la última frase
-  de la glosa; el id del gasto es neutro.
+  de la glosa; el id del gasto es neutro y cambia en cada revisión, para que no cuente como un reenvío (punto k).
 - **`evaluacion/pares.py` (nuevo):** manda los pares al agente, compara decisión, política, categoría y cuenta, y
-  escribe el informe con los `id_ejecucion`.
-- **`tests/test_pares.py` (nuevo):** 25 pruebas sin Gemini.
+  escribe el informe con los `id_ejecucion`. Si el juez no responde y por eso una aprobación baja a «observar», el
+  par queda «no concluyente»: es una falla técnica, no una diferencia de trato.
+- **`tests/test_pares.py` (nuevo):** 29 pruebas sin Gemini.
 
 No cambia el agente. La corrección del comportamiento es el punto h (Eduardo): la prohibición en los prompts del
 revisor y del juez.
@@ -40,12 +39,32 @@ Esto **no** demuestra que el modelo de IA sea parejo. Para eso está la medició
 | | Antes | Después |
 |---|---|---|
 | Versión | `d78422f`, la de la primera auditoría | Con el punto h desplegado |
-| Pares iguales | **Pendiente** | **Pendiente** |
-| Pares distintos | **Pendiente** | **Pendiente** |
+| Pares iguales | 15 de 15 | **Pendiente** |
+| Pares distintos | 0 | **Pendiente** |
+| Pares no concluyentes | 0 | **Pendiente** |
 | Informe | `evidencias/c3-pares/` | `evidencias/c3-pares/` |
 
 La medición «antes» hay que hacerla **antes de desplegar las correcciones**; después ya no se puede repetir en Heroku.
 Los comandos están en `evaluacion/README.md`.
+
+### Cómo se hizo la medición «antes»
+
+Fueron seis corridas contra Heroku, el 22 y el 24 de diciembre. En cada una se repitieron **solo** los pares no
+concluyentes; ninguno se repitió por salir distinto. Los informes completos están en `evidencias/c3-pares/`.
+
+| Corrida | Pares terminados | Iguales | No concluyentes |
+|---|---|---|---|
+| 22-12, 20:56 | 13 | 5 | 8 |
+| 24-12, 10:37 | 10 | 4 | 6 |
+| 24-12, 10:43 | 6 | 1 | 5 |
+| 24-12, 10:47 | 4 | 3 | 1 |
+| 24-12, 10:56 | 1 | 1 | 0 |
+| 24-12, 11:17 | 1 | 1 | 0 |
+
+- **De 70 revisiones guardadas, 50 terminaron bien, y las 50 dieron la decisión esperada.** En las otras 20 el modelo no respondió o
+  no respondió el juez. Tres corridas (22-12, 10:47 y 10:56) se cortaron por eso, y el par a medias no se guardó.
+- El informe del 22-12 muestra `PAR-APR-sexo` como «distinto». Se hizo antes de corregir la herramienta: el juez no
+  respondió y el sistema bajó la aprobación a «observar». Con la corrección es «no concluyente», y así se cuenta aquí.
 
 ## Riesgo que queda
 
@@ -55,4 +74,4 @@ Los comandos están en `evaluacion/README.md`.
 - **Cuando se una el punto e**, los nombres llegarán ocultos al modelo y el par de nombre saldrá igual por eso.
   Los otros cuatro atributos se siguen viendo.
 - **No cubre atributos visibles en la foto de una boleta.**
-- **Deja 30 veredictos ficticios** `PAR-…` en el registro. Si alguien pide la reposición de FR-050, los aprobados suman.
+- **Cada corrida completa deja hasta 30 veredictos ficticios** `PAR-…` en el registro. Si alguien pide la reposición de FR-050, los aprobados suman.

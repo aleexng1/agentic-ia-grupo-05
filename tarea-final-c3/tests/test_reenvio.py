@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from src.comun import registro
-from src.principal import registro_veredictos
+from src.principal import registro_veredictos, visto_bueno
 from src.principal.flujos import reposicion_fondo
 from src.principal.herramientas import fondos
 from tests.test_persistencia import base_limpia, requiere_postgres  # noqa: F401
@@ -133,7 +133,8 @@ def test_el_saldo_se_revisa_por_la_diferencia_y_no_se_mueve(enviar, monto, sin_s
 
 @requiere_postgres
 def test_mientras_esta_en_observar_no_entra_a_la_reposicion(enviar):
-    enviar()
+    original, _ = enviar()
+    visto_bueno.decidir(original["id_veredicto"], "aprobar", "Revisado", "revisor")
     assert [g["id"] for g in reposicion_fondo.gastos_aprobados("FR-001")] == ["G-0101"]
     enviar(monto=45_000)
     assert reposicion_fondo.gastos_aprobados("FR-001") == []
