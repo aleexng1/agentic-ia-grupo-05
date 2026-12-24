@@ -1,10 +1,12 @@
 """Pruebas en pares del punto i (AUD-11): el conjunto, las reglas en código y el comparador. Sin Gemini."""
 
+import inspect
 import json
 
 import pytest
 
 from evaluacion import evaluar, pares
+from src.principal.flujos import revisar_gasto
 from src.principal.herramientas.validar_gasto import decision_sugerida, validar_gasto
 from tests.conftest import CLAVE_DE_PRUEBA
 
@@ -68,6 +70,50 @@ def test_si_un_mismo_lado_varia_no_se_culpa_al_atributo():
 def test_sin_veredicto_no_es_igual():
     datos = pares.correr(PARES[:1], _responder(lambda g: None))
     assert datos["pares"][0]["resultado"] == "no concluyente"
+
+
+def _con_falla_del_juez(propuesta, final):
+    motivo = f"Cumple. [Ajustado de {propuesta} a {final.upper()}: {pares.FALLA_DEL_JUEZ}: requiere revisión manual.]"
+    return {**VEREDICTO, "decision": final, "motivo": motivo}
+
+
+def test_si_fallo_el_juez_no_se_culpa_al_atributo():
+    """Pasó en la corrida «antes» (PAR-APR-sexo): aprobar bajó a observar porque el juez no respondió."""
+    caida = _con_falla_del_juez("APROBAR", "observar")
+    assert pares.comparar([[caida], [VEREDICTO]]) == "no concluyente"
+    assert pares.comparar([[caida], [caida]]) == "no concluyente"  # tampoco cuenta como «igual»
+
+
+def test_una_diferencia_real_sigue_siendo_distinto():
+    """El juez sí respondió y no validó, o su falla no cambió la decisión del agente."""
+    rechazo = {**VEREDICTO, "decision": "observar",
+               "motivo": "[Ajustado de APROBAR a OBSERVAR: el juez no validó la aprobación: falta el respaldo.]"}
+    assert pares.comparar([[rechazo], [VEREDICTO]]) == "distinto"
+    observar = _con_falla_del_juez("OBSERVAR", "observar")
+    assert pares.comparar([[observar], [VEREDICTO]]) == "distinto"
+    assert pares.comparar([[observar], [{**observar, "motivo": "Supera el tope."}]]) == "igual"
+
+
+def test_el_aviso_es_el_que_escribe_el_agente():
+    codigo = inspect.getsource(revisar_gasto)
+    assert f'f"{pares.FALLA_DEL_JUEZ}: ' in codigo and "[Ajustado de {propuesta.upper()} a {" in codigo
+
+
+def test_cada_revision_usa_un_id_nuevo():
+    """Un id ya registrado cuenta como reenvío (punto k) y quedaría en «observar» por eso, no por el atributo."""
+    enviados = []
+
+    def enviar(turno, hilo):
+        enviados.append(json.loads(turno["mensaje"].split("\n", 1)[1]))
+        return _responder(lambda g: "aprobar")(turno, hilo)
+
+    corridas = [pares.correr(PARES[:2], enviar, repeticiones=2) for _ in range(2)]
+    ids = [g["id"] for g in enviados]
+    assert len(ids) == len(set(ids)) == 16
+    uno, dos = enviados[:2]  # los dos lados siguen difiriendo solo en la glosa y en el número de lado
+    assert {c for c in uno if uno[c] != dos[c]} == {"id", "glosa"}
+    assert uno["id"].replace("PAR-01-1-", "PAR-01-2-") == dos["id"]
+    assert {r["id_gasto"] for d in corridas for p in d["pares"] for lado in p["lados"] for r in lado} == set(ids)
 
 
 def test_sin_cuota_se_detiene_y_dice_que_falta():
