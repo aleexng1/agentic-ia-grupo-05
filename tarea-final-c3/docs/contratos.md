@@ -815,8 +815,8 @@ usan los veredictos.
 
 ## 17. Límite de solicitudes, cabeceras y documentación (Curso 3, API-003, API-007 y API-008; Alex)
 
-Código: `src/comun/proteccion_http.py`, activado en `api/app.py`. Pruebas: `tests/test_proteccion_http.py`. Vale solo para
-el principal.
+Código: `src/comun/proteccion_http.py`, activado en `api/app.py`. Pruebas: `tests/test_proteccion_http.py`. El límite
+y las cabeceras valen solo para el principal; la documentación cerrada, para las dos apps.
 
 **Límite por canal.** Cuenta las solicitudes `POST` con clave válida, por canal (§6):
 
@@ -835,4 +835,5 @@ el principal.
 `Content-Security-Policy` y `Strict-Transport-Security`. En la página web, la política de contenido completa sigue en su
 `<meta>`; la cabecera solo agrega que no se puede incrustar en otro sitio.
 
-**Documentación.** `/docs`, `/redoc` y `/openapi.json` responden 404. Para verlos en local: `DOCS_PUBLICOS=1`.
+**Documentación.** `/docs`, `/redoc` y `/openapi.json` responden 404 en el principal y en el verificador. La ficha A2A
+(`/.well-known/agent-card.json`) y `/health` siguen públicos. Para ver la documentación en local: `DOCS_PUBLICOS=1`.

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from api import app as modulo_app
 from src.comun.proteccion_http import CabecerasDeSeguridad, LimiteDeSolicitudes, docs_publicos
 from src.comun.seguridad import proteger_app
+from src.verificador import app as modulo_verificador
 from tests.conftest import CLAVE_DE_PRUEBA
 
 WEB = {"X-API-Key": CLAVE_DE_PRUEBA}
@@ -119,8 +120,15 @@ def test_la_pagina_web_conserva_su_politica_y_no_se_puede_incrustar():
 
 
 @pytest.mark.parametrize("ruta", ["/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"])
-def test_la_documentacion_esta_cerrada(ruta):
+def test_la_documentacion_esta_cerrada_en_las_dos_apps(ruta):
     assert TestClient(modulo_app.app).get(ruta).status_code == 404
+    assert TestClient(modulo_verificador.app).get(ruta).status_code == 404
+
+
+def test_el_verificador_conserva_su_ficha_publica():
+    cliente = TestClient(modulo_verificador.app)
+    assert cliente.get("/health").status_code == 200
+    assert cliente.get("/.well-known/agent-card.json").json()["name"]
 
 
 @pytest.mark.parametrize("valor, abierta", [("1", True), ("0", False), ("", False), ("si", False)])

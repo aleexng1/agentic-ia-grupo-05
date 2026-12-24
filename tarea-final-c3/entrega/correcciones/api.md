@@ -50,4 +50,5 @@ en pausa, sin Gemini. «Antes» es `main` en `d44febd`.
 - **Una auditoría muy rápida puede recibir 429 fuera de la prueba de ráfaga.** El portal espera lo que indica
   `Retry-After` y reintenta.
 - **La web no muestra cuánto esperar:** ante un 429 dice «No se pudo completar la operación (HTTP 429)».
-- **El verificador A2A es otra app** y no se cambió: su documentación sigue pública.
+- **El verificador A2A es otra app:** también se cerró su documentación, pero no tiene el límite ni las cabeceras. El
+  portal no lo prueba y sus encargos exigen `TOKEN_A2A`.

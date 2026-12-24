@@ -9,13 +9,14 @@ En Heroku es una app aparte con APP_MODULE=src.verificador.app:app (ver docs/des
 
 Protección del canal A2A (docs/contratos.md §6 y §11.2): proteger_con_token_a2a (Matías,
 src/comun/seguridad.py) exige `Authorization: Bearer <TOKEN_A2A>` en todo POST/PUT/PATCH/DELETE;
-GET /health y la ficha quedan públicos. Sin TOKEN_A2A configurado, el verificador rechaza todo
+GET /health y la ficha quedan públicos; /docs y /openapi.json están cerrados. Sin TOKEN_A2A configurado, el verificador rechaza todo
 encargo con 503 y lo avisa al arrancar. El principal (delegar_verificador) manda el Bearer con
 el mismo TOKEN_A2A; en Heroku, las dos apps tienen que tener el mismo valor.
 """
 
 from fastapi import FastAPI
 
+from src.comun.proteccion_http import docs_publicos
 from src.comun.registro import configurar_registro
 from src.comun.seguridad import proteger_con_token_a2a
 from src.comun.servidor import registrar_agente
@@ -24,7 +25,10 @@ from src.verificador.ficha import tarjeta
 
 configurar_registro()
 
-app = FastAPI(title="Verificador de boletas · Comercial Los Alerces SpA (ficticia)")
+app = FastAPI(
+    title="Verificador de boletas · Comercial Los Alerces SpA (ficticia)",
+    openapi_url="/openapi.json" if docs_publicos() else None,  # cerrada como en el principal (contratos §17)
+)
 
 
 @app.get("/health")

@@ -39,7 +39,7 @@ por los nombres de las apps.
 | `TIEMPO_MAX_EJECUCION_SEG` | Tope global de una ejecución de `/chat` | `90` |
 | `MAX_EJECUCIONES_SIMULTANEAS` | Ejecuciones a la vez en el proceso | `4` |
 | `LIMITE_SOLICITUDES_10S` / `LIMITE_SOLICITUDES_HORA` | Opcionales. Solicitudes por canal en 10 segundos y en una hora; `0` apaga ese límite | sin definir (`10` y `300`) |
-| `DOCS_PUBLICOS` | Publica `/docs` y `/openapi.json`. **No definir en Heroku** | sin definir |
+| `DOCS_PUBLICOS` | Publica `/docs` y `/openapi.json`. **No definir en Heroku**, en ninguna de las dos apps | sin definir |
 | `AGENTE_PAUSADO` | Pausa del agente (§5). `1` lo detiene; `0` o sin definir, activo | `0` |
 | `FORZAR_FALLO_A2A` | Solo para la evidencia de fallo controlado | `0` |
 | `MOSTRAR_TRAZAS` | Traza paso a paso del ReAct en `heroku logs` (ver abajo) | `1` |
