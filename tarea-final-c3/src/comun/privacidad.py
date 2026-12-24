@@ -199,12 +199,13 @@ _TELEFONO_ROTULADO = re.compile(
 )
 # Una tarjeta son 13 a 19 dígitos, seguidos o en grupos (4-4-4-4 o 4-6-5).
 _TARJETA = re.compile(
-    r"(?<![\w$.,\-])(?:\d{4}(?P<sep>[ \-])\d{4}(?P=sep)\d{4}(?P=sep)\d{1,7}|\d{4}(?P<sep2>[ \-])\d{6}(?P=sep2)\d{4,5}|\d{13,19})"
+    r"(?<![\w$.,\-])(?:\d{4}(?P<sep>[ .\-])\d{4}(?P=sep)\d{4}(?P=sep)\d{1,7}|\d{4}(?P<sep2>[ .\-])\d{6}(?P=sep2)\d{4,5}|\d{13,19})"
     r"(?!\w|[.,\-]\d)"
 )
 _TARJETA_ANTES = re.compile(r"(?i)(?<!\w)(?:tarjeta|visa|mastercard|amex|american express)[^\d\n]{0,30}$")
+_FOLIO_JUSTO_ANTES = re.compile(r"(?i)(?<!\w)(?:folio|boleta|factura|ot)[\s:]*(?:n[°º]\s*|nro\.?\s*|n[uú]mero\s*)?$")
 _CVV = re.compile(
-    r"(?i)(?P<rotulo>(?<!\w)(?:cvv2?|cvc2?|c[oó]digo\s+de\s+seguridad)(?:\s+(?:es|n[°º]))?[\s:=#]*)\d{3,4}(?!\d|[.,]\d)"
+    r"(?i)(?P<rotulo>(?<!\w)(?:cvv2?|cvc2?|c[oó]digo\s+de\s+seguridad)(?:\s+(?:es|n[°º]))?[\s:=#(]*)\d{3,4}(?!\d|[.,]\d)"
 )
 _PASAPORTE = re.compile(
     r"(?i)(?P<rotulo>(?<!\w)pasaporte(?:\s+(?:es|n[°º]|nro\.?|n[uú]mero))?[\s:#]+)(?P<numero>[a-z]{1,3}\d{5,9}|\d{7,9})(?!\w)"
@@ -428,12 +429,12 @@ def _parece_monto(numero: str) -> bool:
 
 
 def _es_tarjeta(coincidencia: re.Match) -> bool:
-    """Con un rótulo («tarjeta», «Visa») basta; sin él, decide el dígito verificador, para no tapar un folio largo."""
+    """Un folio rotulado nunca lo es. Con un rótulo («tarjeta», «Visa») basta; sin él, decide el dígito verificador."""
     antes = coincidencia.string[max(0, coincidencia.start() - 40): coincidencia.start()]
+    if _FOLIO_JUSTO_ANTES.search(antes):
+        return False
     if _TARJETA_ANTES.search(antes):
         return True
-    if _ANTES_DE_MONTO_O_FOLIO.search(antes):
-        return False
     cifras = [int(c) for c in reversed(re.sub(r"\D", "", coincidencia[0]))]
     return any(cifras) and sum(sum(divmod(c * 2, 10)) if i % 2 else c for i, c in enumerate(cifras)) % 10 == 0  # Luhn
 
