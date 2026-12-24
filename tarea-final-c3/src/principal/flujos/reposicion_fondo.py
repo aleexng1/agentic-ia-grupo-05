@@ -1,7 +1,7 @@
 """Flujo reposicion_fondo (ampliación «flujo adicional A2A con n8n»). Dueño: Alex.
 
-«¿Cuánto hay que reponer al fondo FR-001?»: el principal junta los gastos APROBADOS de ese fondo
-desde el registro de veredictos (Postgres, tabla global por gasto) y le encarga al agente de
+«¿Cuánto hay que reponer al fondo FR-001?»: el principal junta los gastos de ese fondo APROBADOS POR
+CONTROL DE GESTIÓN (Curso 3, punto d: la propuesta del agente no basta) desde Postgres, y le encarga al agente de
 Tesorería en n8n (A2A) que arme la solicitud de reposición. Después USA la respuesta: revisa que
 calce con lo que envió y la muestra en el chat. Encargo y respuesta en docs/contratos.md §12.
 
@@ -55,21 +55,39 @@ def fondo_registrado(id_fondo: str) -> dict | None:
     return None
 
 
-def gastos_aprobados(id_fondo: str) -> list[dict]:
-    """Gastos con decisión «aprobar» de ese fondo en el registro de veredictos (Sebastián, solo lectura).
+def leer_gastos(id_fondo: str) -> tuple[list[dict], list[dict]]:
+    """(aprobados por Control de Gestión, pendientes de su decisión) de ese fondo. Solo lectura.
 
-    La tabla no guarda la fecha del gasto: `fecha` es la de la aprobación (registrado_en).
+    `fecha` es la del visto bueno.
     """
-    from src.principal.registro_veredictos import leer_registro
+    from src.principal.visto_bueno import leer_para_reposicion
 
-    gastos = [
+    aprobados, pendientes = leer_para_reposicion(id_fondo)
+    return [
         {"id": fila["id_gasto"], "id_fondo": fila["id_fondo"], "monto": int(fila["monto"]),
          "categoria": fila["categoria_sugerida"], "cuenta": fila["cuenta_sugerida"],
-         "fecha": str(fila["registrado_en"])[:10]}
-        for fila in leer_registro()
-        if fila["decision"] == "aprobar" and fila["id_fondo"] == id_fondo
+         "fecha": fila["aprobado_en"][:10]}
+        for fila in aprobados
+    ], [
+        {"id": fila["id_gasto"], "monto": int(fila["monto"]), "decision": fila["decision"], "id_veredicto": fila["id_veredicto"]}
+        for fila in pendientes
     ]
-    return sorted(gastos, key=lambda gasto: gasto["id"])
+
+
+def gastos_aprobados(id_fondo: str) -> list[dict]:
+    """Los gastos de ese fondo que entran a la reposición: los aprobados por Control de Gestión."""
+    return leer_gastos(id_fondo)[0]
+
+
+def texto_pendientes(pendientes: list[dict]) -> str:
+    """Lo que quedó fuera por falta de visto bueno; vacío si no hay nada."""
+    if not pendientes:
+        return ""
+    lineas = [f"\n\nNo incluí {len(pendientes)} gasto(s) que esperan la decisión de Control de Gestión:"]
+    for gasto in pendientes:
+        propuesta = "el agente propone aprobar" if gasto["decision"] == "aprobar" else "en observar"
+        lineas.append(f"- {gasto['id']} · {clp(gasto['monto'])} · {propuesta} · veredicto {gasto['id_veredicto']}")
+    return "\n".join(lineas)
 
 
 def armar_encargo(fondo: dict, gastos: list[dict], id_ejecucion: str | None = None) -> dict:
@@ -140,8 +158,8 @@ def texto_solicitud(solicitud: dict) -> str:
     for gasto in solicitud["detalle"]:
         lineas.append(f"- {gasto['id']} · aprobado el {gasto.get('fecha', '')} · {gasto.get('categoria', '')} · "
                       f"{gasto.get('cuenta', '')} · {clp(gasto['monto'])}")
-    lineas += ["", f"Revisé que el total ({clp(solicitud['total_reponer'])}) calce con la suma de los gastos aprobados "
-                   "que envié y con los totales por cuenta. Es una solicitud para Tesorería; no es un pago."]
+    lineas += ["", f"Revisé que el total ({clp(solicitud['total_reponer'])}) calce con la suma de los gastos "
+                   "aprobados por Control de Gestión que envié y con los totales por cuenta. Es una solicitud para Tesorería; no es un pago."]
     return "\n".join(lineas)
 
 
@@ -163,7 +181,7 @@ def responder_reposicion(texto: str, id_ejecucion: str | None = None) -> dict:
         return _salida(f"{NO_SE_PUDO}: el fondo {id_fondo} no existe en los fondos registrados.", "error", [], False,
                        {"id_fondo": id_fondo, "estado": "error", "solicitud": None, "motivo": "fondo no registrado"})
     try:
-        gastos = gastos_aprobados(id_fondo)
+        gastos, pendientes = leer_gastos(id_fondo)
     except Exception as error:  # noqa: BLE001 (sin DATABASE_URL o Postgres caído: se dice, no se inventa)
         motivo = f"no se pudo leer el registro de veredictos ({traducir_error(error).rstrip('.')})"
         return _salida(f"{NO_SE_PUDO}: {motivo}.", "error", [HERRAMIENTA_REGISTRO], False,
@@ -192,11 +210,12 @@ def responder_reposicion(texto: str, id_ejecucion: str | None = None) -> dict:
                        {"id_fondo": id_fondo, "estado": "error", "solicitud": None, "motivo": problema,
                         "enviado": enviado, "tesoreria": tesoreria})
     if respuesta["estado"] == "sin_gastos":
-        texto_final = (f"No hay nada que reponer al fondo {id_fondo}: no tiene gastos aprobados en el registro "
-                       "(lo confirmó el agente de Tesorería en n8n).")
+        texto_final = (f"No hay nada que reponer al fondo {id_fondo}: no tiene gastos aprobados por Control de Gestión "
+                       "(lo confirmó el agente de Tesorería en n8n).") + texto_pendientes(pendientes)
         return _salida(texto_final, "ok", herramientas, True,
-                       {"id_fondo": id_fondo, "estado": "sin_gastos", "solicitud": None, "enviado": enviado, "tesoreria": tesoreria})
+                       {"id_fondo": id_fondo, "estado": "sin_gastos", "solicitud": None, "enviado": enviado, "tesoreria": tesoreria,
+                        "pendientes": pendientes})
     solicitud = respuesta["solicitud"]
-    return _salida(texto_solicitud(solicitud), "ok", herramientas, True,
+    return _salida(texto_solicitud(solicitud) + texto_pendientes(pendientes), "ok", herramientas, True,
                    {"id_fondo": id_fondo, "estado": "ok", "solicitud": solicitud, "enviado": enviado,
-                    "total_calza": True, "tesoreria": tesoreria})
+                    "total_calza": True, "tesoreria": tesoreria, "pendientes": pendientes})

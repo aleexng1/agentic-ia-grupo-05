@@ -742,6 +742,8 @@ def construir_agente(checkpointer=None):
             ajustes.append(f"el fondo no permite aprobar ({error})")
             nuevo_fondo = aplicar_veredicto(fondo, gasto, veredicto)
 
+        # El agente solo propone una aprobación (AUD-10): quien aprueba es Control de Gestión.
+        titulo = "Propuesta" if veredicto["decision"] == "aprobar" else "Decisión"
         respuesta_ajustada = None
         if ajustes:
             veredicto["motivo"] += (
@@ -749,7 +751,7 @@ def construir_agente(checkpointer=None):
                 f"{'; '.join(ajustes)}.]"
             )
             respuesta_ajustada = (
-                f"Decisión: {veredicto['decision'].upper()}\n\n"
+                f"{titulo}: {veredicto['decision'].upper()}\n\n"
                 f"Ajusté la propuesta del agente ({propuesta.upper()}): {'; '.join(ajustes)}."
             )
 
@@ -772,8 +774,13 @@ def construir_agente(checkpointer=None):
                 "operacion": registro["operacion"],
             },
         )
+        cierre = f"\nVeredicto: {veredicto['id_veredicto']}" if veredicto["id_veredicto"] else ""
+        if veredicto["decision"] == "aprobar":
+            cierre += (
+                "\n\nFalta el visto bueno de Control de Gestión. Hasta entonces el gasto no entra a la reposición del fondo."
+            )
         respuesta_final = (
-            f"Decisión: {veredicto['decision'].upper()}\n"
+            f"{titulo}: {veredicto['decision'].upper()}\n"
             f"Política: {veredicto['politica_sugerida']}\n"
             f"Categoría: {veredicto['categoria_sugerida']}\n"
             f"Cuenta: {veredicto['cuenta_sugerida']}\n"
@@ -785,7 +792,7 @@ def construir_agente(checkpointer=None):
             "veredicto": veredicto,
             "fondo": nuevo_fondo,
             "clasificacion": {**clasificacion, "razon": veredicto["motivo"]},
-            "messages": [AIMessage(respuesta_ajustada or respuesta_final)],
+            "messages": [AIMessage((respuesta_ajustada or respuesta_final) + cierre)],
         }
         return actualizaciones
 

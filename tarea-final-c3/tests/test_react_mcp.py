@@ -207,7 +207,7 @@ def test_revision_completa_usa_consultar_fondo_por_mcp_y_cierra_ok(revisar_gasto
     assert resultado["pasos"] == 3
     assert resultado["veredicto"]["decision"] == esperado["decision"]
     assert resultado["veredicto"]["cuenta_sugerida"] == esperado["cuenta"]
-    assert resultado["respuesta"].startswith(f"Decisión: {esperado['decision'].upper()}")
+    assert resultado["respuesta"].startswith(f"Propuesta: {esperado['decision'].upper()}")
     assert revisar_gasto.registros_de_prueba == [(gasto["id"], esperado["decision"])]
 
     # La observación que vio el modelo es el fondo real que entregó el servidor MCP.

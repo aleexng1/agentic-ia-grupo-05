@@ -128,7 +128,7 @@ def n8n(monkeypatch):
 def registro_con_gastos(monkeypatch):
     """Los gastos aprobados del registro de veredictos, sin Postgres (la lectura real se prueba aparte)."""
     datos = {"gastos": [dict(g) for g in GASTOS]}
-    monkeypatch.setattr(reposicion_fondo, "gastos_aprobados", lambda id_fondo: [g for g in datos["gastos"] if g["id_fondo"] == id_fondo])
+    monkeypatch.setattr(reposicion_fondo, "leer_gastos", lambda id_fondo: ([g for g in datos["gastos"] if g["id_fondo"] == id_fondo], []))
     return datos
 
 
@@ -235,7 +235,7 @@ def test_flujo_con_registro_caido(monkeypatch):
     def caido(_id_fondo):
         raise RuntimeError("Falta DATABASE_URL en .env (en Heroku lo crea el add-on de Postgres).")
 
-    monkeypatch.setattr(reposicion_fondo, "gastos_aprobados", caido)
+    monkeypatch.setattr(reposicion_fondo, "leer_gastos", caido)
     enviados = _simular_tesoreria(monkeypatch, {"disponible": True})
     salida = reposicion_fondo.responder_reposicion("¿Cuánto hay que reponer al fondo FR-001?")
     assert salida["estado_final"] == "error" and "no se pudo leer el registro de veredictos" in salida["respuesta"]
@@ -375,18 +375,20 @@ def test_check_de_ejecuciones_admite_reposicion_fondo(monkeypatch):
 
 
 @requiere_postgres
-def test_gastos_aprobados_lee_solo_los_aprobados_del_fondo(monkeypatch):
-    from src.principal import registro_veredictos
+def test_gastos_aprobados_lee_solo_los_del_fondo_con_visto_bueno(monkeypatch):
+    from src.principal import registro_veredictos, visto_bueno
 
     monkeypatch.setenv("DATABASE_URL", URL_PRUEBA)
     registro_veredictos.reiniciar_registro()
     base = {"fecha_gasto": "2026-10-06", "fecha_rendicion": "2026-10-09", "tipo_documento": "boleta"}
     for id_gasto, fondo, monto, decision in (("G-1", "FR-001", 7800, "aprobar"), ("G-2", "FR-001", 9000, "observar"),
                                              ("G-3", "FR-020", 5000, "aprobar"), ("G-4", "FR-001", 45000, "aprobar")):
-        registro_veredictos.registrar_veredicto(
+        guardado = registro_veredictos.registrar_veredicto(
             {**base, "id": id_gasto, "id_fondo": fondo, "monto": monto},
             {"decision": decision, "motivo": "prueba", "politica_sugerida": "P02", "categoria_sugerida": "Peaje",
              "cuenta_sugerida": "CTA-6100"})
+        if id_gasto != "G-2":
+            visto_bueno.decidir(guardado["id_veredicto"], "aprobar", "Revisado", "revisor")
     gastos = reposicion_fondo.gastos_aprobados("FR-001")
     assert [(g["id"], g["monto"], g["cuenta"]) for g in gastos] == [("G-1", 7800, "CTA-6100"), ("G-4", 45000, "CTA-6100")]
     assert all(len(g["fecha"]) == 10 for g in gastos)
