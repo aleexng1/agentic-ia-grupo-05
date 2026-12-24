@@ -34,7 +34,7 @@ LATIDO = 10.0
 CADA = 0.25
 MODELO = "revisor-rendiciones-grupo05"
 
-# Solo documenta el esquema en /openapi.json: quien exige la clave es el middleware de seguridad.py.
+# Solo documenta el esquema (/openapi.json, con DOCS_PUBLICOS=1): quien exige la clave es el middleware de seguridad.py.
 _BEARER = HTTPBearer(auto_error=False, description="La clave del canal auditor (API_KEY_AUDITOR).")
 router = APIRouter()
 

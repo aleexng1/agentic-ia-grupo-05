@@ -32,6 +32,7 @@ from api.compat_auditor import router as compat_auditor
 from api.visto_bueno import router as visto_bueno
 from src.comun.config import CARPETA_PROYECTO
 from src.comun.errores import traducir_error
+from src.comun.proteccion_http import CabecerasDeSeguridad, LimiteDeSolicitudes, docs_publicos
 from src.comun.registro import configurar_registro, leer_ejecucion, obtener_registro
 from src.comun.seguridad import CABECERA, proteger_app, revisar_clave
 from src.principal import en_segundo_plano
@@ -44,7 +45,10 @@ _REGISTRO = obtener_registro()
 
 ARCHIVO_CHAT = CARPETA_PROYECTO / "web" / "index.html"
 
-app = FastAPI(title="Revisor de rendiciones · Comercial Los Alerces SpA (ficticia)")
+app = FastAPI(
+    title="Revisor de rendiciones · Comercial Los Alerces SpA (ficticia)",
+    openapi_url="/openapi.json" if docs_publicos() else None,  # sin esquema, /docs y /redoc tampoco existen
+)
 
 
 class Imagen(BaseModel):
@@ -149,5 +153,8 @@ async def registro(id_ejecucion: str) -> dict:
 app.include_router(compat_auditor)
 app.include_router(visto_bueno)
 
+# El último que se agrega es el primero que recibe la solicitud: cabeceras → clave → límite por canal.
+app.add_middleware(LimiteDeSolicitudes)  # src/comun/proteccion_http.py
 # Todo POST exige la clave de un canal en la cabecera X-API-Key (src/comun/seguridad.py).
 proteger_app(app)
+app.add_middleware(CabecerasDeSeguridad)
