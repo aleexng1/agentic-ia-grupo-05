@@ -115,6 +115,7 @@ class EstadoRevision(EstadoAgente):
     origen: NotRequired[dict | None]  # {"id_ejecucion", "canal"}: se guardan con el veredicto (contratos §7)
     documento: NotRequired[dict | None]  # {"rut_emisor", "folio"} declarados, para ver si se repite (contratos §15)
     modelo: NotRequired[str | None]  # el que propuso el veredicto (principal o respaldo)
+    comprobaciones: NotRequired[dict | None]  # por qué quedó así el veredicto (contratos §8); None si no hubo
 
 
 MENSAJE_TIEMPO_AGOTADO = (
@@ -230,6 +231,18 @@ def motivo_piso_verificacion(verificacion: dict | None) -> str | None:
     if no_cuadran:
         return f"la boleta no coincide con lo declarado en {', '.join(no_cuadran)}"
     return None
+
+
+def _armar_comprobaciones(propuesta: Decision, final: Decision, incumplimientos: list, ajustes: list[dict]) -> dict:
+    """Lo que ya se revisó al cerrar, ordenado para explicar la decisión (GEN-007, contratos §8)."""
+    return {
+        "decision_propuesta": propuesta,
+        "decision_final": final,
+        "reglas": [
+            {"regla": item["regla"], "detalle": item["detalle"], "efecto": efecto_de(item)} for item in incumplimientos
+        ],
+        "ajustes": ajustes,
+    }
 
 
 def _acciones_no_autorizadas(llamadas: list) -> list[str]:
@@ -651,7 +664,11 @@ def construir_agente(checkpointer=None):
 
         veredicto = dict(veredicto)
         propuesta = veredicto["decision"]
-        ajustes = []
+        ajustes = []  # {"origen", "motivo"} de cada cambio
+
+        def ajustar(origen: str, motivo: str) -> None:
+            ajustes.append({"origen": origen, "motivo": motivo})
+
         sugerencias_correctas = {
             "politica_sugerida": clasificacion["politica"],
             "categoria_sugerida": clasificacion["categoria"],
@@ -659,7 +676,7 @@ def construir_agente(checkpointer=None):
         }
         for campo, valor_correcto in sugerencias_correctas.items():
             if veredicto.get(campo) != valor_correcto:
-                ajustes.append(f"se corrigió {campo} según clasificación y validación")
+                ajustar("clasificacion", f"se corrigió {campo} según clasificación y validación")
                 veredicto[campo] = valor_correcto
 
         piso = decision_sugerida(validacion)
@@ -672,10 +689,7 @@ def construir_agente(checkpointer=None):
                 "aprobacion_bloqueada",
                 {"decision_sugerida": decision_segura, "reglas": reglas},
             )
-            ajustes.append(
-                "validar_gasto encontró incumplimientos"
-                + (f" ({reglas})" if reglas else "")
-            )
+            ajustar("reglas", "validar_gasto encontró incumplimientos" + (f" ({reglas})" if reglas else ""))
         if GRAVEDAD[veredicto["decision"]] < GRAVEDAD[piso]:
             registrar_traza("piso_reglas", {"llm": veredicto["decision"], "reglas": piso})
             veredicto["decision"] = piso
@@ -684,7 +698,7 @@ def construir_agente(checkpointer=None):
                 for incumplimiento in validacion["incumplimientos"]
                 if efecto_de(incumplimiento) == piso
             )
-            ajustes.append(f"las reglas exactas exigen {piso.upper()} ({reglas})")
+            ajustar("reglas", f"las reglas exactas exigen {piso.upper()} ({reglas})")
 
         # Controles del sistema (C3, puntos k y j), no reglas de la política. Van antes del juez para no gastar
         # esa llamada, y solo endurecen: un «rechazar» de las reglas se mantiene.
@@ -693,7 +707,7 @@ def construir_agente(checkpointer=None):
             registrar_traza("control", {"gasto": gasto.get("id"), **control})
             if veredicto["decision"] == "aprobar":
                 veredicto["decision"] = "observar"
-            ajustes.append(control["motivo"])
+            ajustar("control", control["motivo"])
 
         if veredicto["decision"] == "aprobar":
             # 5.º argumento = solo_respaldo: si el principal ya falló en el ReAct, el juez va
@@ -714,10 +728,10 @@ def construir_agente(checkpointer=None):
         if not juicio.get("evaluado", False):
             if veredicto["decision"] == "aprobar":
                 veredicto["decision"] = "observar"
-            ajustes.append(f"falta de respuesta confiable del juez: {juicio['razon']}")
+            ajustar("juez", f"falta de respuesta confiable del juez: {juicio['razon']}")
         elif not juicio["valido"] and veredicto["decision"] == "aprobar":
             veredicto["decision"] = "observar"
-            ajustes.append(f"el juez no validó la aprobación: {juicio['razon']}")
+            ajustar("juez", f"el juez no validó la aprobación: {juicio['razon']}")
 
         # Piso por verificación (C2): va ANTES del fondo y del registro, para que lo que se
         # guarda sea lo mismo que se responde. Solo endurece (aprobar → observar), nunca relaja.
@@ -725,7 +739,7 @@ def construir_agente(checkpointer=None):
         if motivo_verificacion and veredicto["decision"] == "aprobar":
             veredicto["decision"] = "observar"
             registrar_traza("piso_verificacion", {"gasto": gasto.get("id"), "motivo": motivo_verificacion})
-            ajustes.append(motivo_verificacion)
+            ajustar("verificacion", motivo_verificacion)
 
         if tiempo_agotado(estado):
             # Última revisión justo antes de tocar el fondo y el registro (contratos §11.1 ter):
@@ -739,20 +753,21 @@ def construir_agente(checkpointer=None):
         except ValueError as error:
             registrar_traza("fondo_error", {"error": str(error)})
             veredicto["decision"] = "observar"
-            ajustes.append(f"el fondo no permite aprobar ({error})")
+            ajustar("fondo", f"el fondo no permite aprobar ({error})")
             nuevo_fondo = aplicar_veredicto(fondo, gasto, veredicto)
 
         # El agente solo propone una aprobación (AUD-10): quien aprueba es Control de Gestión.
         titulo = "Propuesta" if veredicto["decision"] == "aprobar" else "Decisión"
         respuesta_ajustada = None
         if ajustes:
+            motivos = "; ".join(ajuste["motivo"] for ajuste in ajustes)
             veredicto["motivo"] += (
                 f" [Ajustado de {propuesta.upper()} a {veredicto['decision'].upper()}: "
-                f"{'; '.join(ajustes)}.]"
+                f"{motivos}.]"
             )
             respuesta_ajustada = (
                 f"{titulo}: {veredicto['decision'].upper()}\n\n"
-                f"Ajusté la propuesta del agente ({propuesta.upper()}): {'; '.join(ajustes)}."
+                f"Ajusté la propuesta del agente ({propuesta.upper()}): {motivos}."
             )
 
         # El que propuso el veredicto: el respaldo es «pegajoso», así que desde la primera falla propone él.
@@ -790,6 +805,7 @@ def construir_agente(checkpointer=None):
             "uso_respaldo": bool(estado.get("uso_respaldo")) or bool(juicio.get("uso_respaldo")),
             "modelo": modelo,
             "veredicto": veredicto,
+            "comprobaciones": _armar_comprobaciones(propuesta, veredicto["decision"], incumplimientos, ajustes),
             "fondo": nuevo_fondo,
             "clasificacion": {**clasificacion, "razon": veredicto["motivo"]},
             "messages": [AIMessage((respuesta_ajustada or respuesta_final) + cierre)],
@@ -924,7 +940,7 @@ def revisar_caso(
     Es la entrega del flujo revisar_gasto para Alex (docs/reparto.md):
         {"respuesta": str, "pasos": int, "herramientas_usadas": list[str],
          "estado_final": "ok" | "fallback" | "bloqueado" | "error", "veredicto": Veredicto | None,
-         "modelo": str | None}
+         "modelo": str | None, "comprobaciones": dict | None}
     - "ok": cerró con un veredicto válido.
     - "fallback": cerró con veredicto, pero respondió el modelo de respaldo.
     - "bloqueado": el modelo pidió una acción fuera de ACCIONES_PERMITIDAS; no se ejecutó nada.
@@ -937,6 +953,8 @@ def revisar_caso(
     `origen`: {"id_ejecucion", "canal"} de esta ejecución; se guarda junto al veredicto.
 
     `documento`: {"rut_emisor", "folio"} declarados con el gasto. El modelo no los recibe.
+
+    `comprobaciones` (salida, uso interno): por qué quedó así el veredicto; None si no hubo (contratos §8).
 
     El LLM solo lee mensajes: si `mensaje` no trae ya el gasto, se le agrega como JSON
     (igual que tarea-final-c1/pruebas/evaluar.py). El grafo igual valida y registra el
@@ -955,6 +973,7 @@ def revisar_caso(
         "estado_final": estado_final_del_turno(estado),
         "veredicto": estado.get("veredicto"),
         "modelo": estado.get("modelo"),
+        "comprobaciones": estado.get("comprobaciones"),
     }
 
 
@@ -1008,6 +1027,7 @@ def _conversar_con_estado(agente, mensaje: str, hilo: str, estado_inicial: dict)
         "origen": None,
         "documento": None,
         "modelo": None,
+        "comprobaciones": None,
         "gasto": None,
         "clasificacion": None,
         "validacion": None,
