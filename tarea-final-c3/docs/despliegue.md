@@ -316,7 +316,8 @@ decidir con Alex. Se quita con `heroku maintenance:off -a <app-principal>`.
 > datos pero deja el mismo `id_veredicto`. Al publicar otra vez la versión nueva, ese visto bueno vale para los datos
 > cambiados: un gasto aprobado por $3.000 entró a la reposición por $90.000.
 
-Si la versión anterior alcanzó a recibir gastos, **antes de pedir una reposición** busca los que cambiaron:
+Si la versión anterior alcanzó a recibir gastos, **antes de pedir una reposición** busca los que volvió a
+escribir:
 
 ```sql
 -- heroku pg:psql -a <app-principal>   (solo lectura; esperado: 0 filas)
@@ -325,11 +326,24 @@ SELECT v.id_gasto, v.id_veredicto, x.monto AS monto_revisado, v.monto AS monto_a
 FROM veredictos v JOIN versiones_veredicto x USING (id_veredicto)
 WHERE (v.id_fondo, v.monto, v.decision, v.politica_sugerida, v.categoria_sugerida, v.cuenta_sugerida)
    IS DISTINCT FROM
-      (x.id_fondo, x.monto, x.decision, x.politica_sugerida, x.categoria_sugerida, x.cuenta_sugerida);
+      (x.id_fondo, x.monto, x.decision, x.politica_sugerida, x.categoria_sugerida, x.cuenta_sugerida)
+   OR v.registrado_en IS DISTINCT FROM x.registrado_en;
 ```
 
-Por cada fila, Control de Gestión rechaza ese `id_veredicto` (`POST /visto-bueno/{id_veredicto}`) y el gasto sale de la
-reposición. Si responde 409 porque el agente ya lo había rechazado, tampoco entra: no hay que hacer nada más.
+1. **Si cambió el monto o la decisión**, Control de Gestión rechaza ese `id_veredicto` (`POST /visto-bueno/{id_veredicto}`)
+   y el gasto sale de la reposición. Si responde 409 porque el agente ya lo había rechazado, tampoco entra: no hay que
+   hacer nada más.
+2. **Si esas columnas salen iguales**, pudo cambiar otro dato (proveedor, fecha, fondo o clasificación) o solo el motivo. La
+   versión anterior no guarda el proveedor ni la fecha: se revisa a mano, con el documento. Ante la duda, se rechaza.
+3. **Un `id_veredicto` rechazado aquí no se vuelve a aprobar.** Si el gasto se reenvía con su monto original, conserva
+   el mismo id: la persona vería $3.000 y a la reposición entrarían $90.000. Si el gasto corresponde, se rinde **con un
+   id nuevo**. Como el documento ya puede estar registrado, puede quedar en «observar», y ahí decide Control de Gestión.
+
+La fila sigue saliendo en la consulta después del rechazo. Para confirmar que quedó bien, se pide la reposición del fondo y
+se revisa que el gasto no esté.
+
+**Lo que la consulta no puede ver:** si el gasto volvió con otro proveedor u otra fecha y el modelo repitió el motivo
+palabra por palabra, la versión anterior no escribió nada. El registro conserva el monto y la decisión ya revisados.
 
 **Restaurar el respaldo es el último recurso.** Reemplaza la base completa y se pierde todo lo guardado después de
 6.2. Solo con el OK de Alex y Sebastián, y con la app en mantenimiento:
@@ -338,5 +352,6 @@ reposición. Si responde 409 porque el agente ya lo había rechazado, tampoco en
 **Qué se probó** (2026-12-24, Postgres 16 local, datos ficticios, sin Gemini): sobre una misma base, guardar con
 `d78422f`, después con `69545f7`, otra vez con `d78422f` y otra vez con `69545f7`. No se perdió ninguna fila, las dos
 versiones leyeron y guardaron, y los gastos creados al volver atrás recibieron su `id_veredicto`. La consulta de arriba
-encontró el gasto cambiado y el rechazo lo sacó de la reposición. También se respaldó y restauró esa base con `pg_dump` y
-`pg_restore`. **No se probó** en Heroku: ni `rollback` con estas versiones ni restaurar un respaldo de la app.
+encontró los gastos que cambiaron de monto o de proveedor, y el rechazo sacó de la reposición el de $90.000. Rendido con
+un id nuevo, quedó en «observar» y, con el visto bueno, entró por $3.000. Alex repitió la prueba y encontró los casos 2 y 3.
+También se respaldó y restauró esa base con `pg_dump` y `pg_restore`. **No se probó** en Heroku: ni `rollback` con estas versiones ni restaurar un respaldo de la app.
