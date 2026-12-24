@@ -466,7 +466,8 @@ Entrega para el router, en `src/principal/flujos/revisar_gasto.py`:
 ```
 revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_limite=None, origen=None,
              documento=None)
-  -> {"respuesta", "pasos", "herramientas_usadas", "estado_final", "veredicto", "modelo"}
+  -> {"respuesta", "pasos", "herramientas_usadas", "estado_final", "veredicto", "modelo",
+      "comprobaciones"}
 ```
 - `origen` es `{"id_ejecucion", "canal"}` de la ejecución; se guarda con el veredicto (§7).
 - `documento` es `{"rut_emisor", "folio"}` declarados con el gasto (§15).
@@ -483,6 +484,28 @@ revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_l
 - El grafo pasa cada argumento opcional **solo si la firma de `revisar_caso` lo acepta** (lo
   revisa con `inspect`). Si no, deja una vez en el log «revisar_caso no acepta «…» todavía».
   Así un argumento nuevo no rompe el grafo antes de que el ReAct lo implemente.
+
+**`comprobaciones`** (Curso 3, GEN-007): por qué quedó así el veredicto. Es `None` si el turno no terminó en veredicto.
+```
+{"decision_propuesta": "aprobar",      # lo que propuso el modelo
+ "decision_final": "observar",         # el veredicto del agente, no el visto bueno humano (§16)
+ "reglas":  [{"regla", "detalle", "efecto"}],   # incumplimientos que encontró validar_gasto
+ "ajustes": [{"origen", "motivo"}]}             # correcciones a la propuesta, en orden
+```
+- `origen` es uno de estos:
+  - `clasificacion`: se corrigió la política, categoría o cuenta. No cambia la decisión.
+  - `reglas`: las reglas exactas exigen algo más estricto.
+  - `control`: vuelve con otros datos o repite un documento (§15).
+  - `juez`: no validó la aprobación o no respondió.
+  - `verificacion`: la boleta no coincide o no se pudo verificar (§5).
+  - `fondo`: el fondo no permite aprobar.
+- Se arma al cerrar, con lo que ya se calculó. No llama al modelo ni consulta la base otra vez.
+- `motivo` va completo y es el mismo texto del `motivo` del veredicto. Lo escribe el sistema, salvo la razón que da el
+  `juez`, que la escribe el modelo.
+- `detalle` puede citar datos del gasto (monto, proveedor, categoría), con los datos personales ya ocultos.
+- `reglas` vacía significa que no hubo incumplimientos. Si además `ajustes` está vacía y la decisión no es «aprobar», la
+  razón es del modelo y solo está en el `motivo` del veredicto.
+- **Es interno**, entre `revisar_caso` y el grafo: no va en la respuesta de la API ni en `ejecuciones`.
 
 *(`hora_limite` estaba en §11.1 ter, «agregado por Alex, revisar».)*
 
@@ -792,8 +815,8 @@ usan los veredictos.
 
 ## 17. Límite de solicitudes, cabeceras y documentación (Curso 3, API-003, API-007 y API-008; Alex)
 
-Código: `src/comun/proteccion_http.py`, activado en `api/app.py`. Pruebas: `tests/test_proteccion_http.py`. Vale solo para
-el principal.
+Código: `src/comun/proteccion_http.py`, activado en `api/app.py`. Pruebas: `tests/test_proteccion_http.py`. El límite
+y las cabeceras valen solo para el principal; la documentación cerrada, para las dos apps.
 
 **Límite por canal.** Cuenta las solicitudes `POST` con clave válida, por canal (§6):
 
@@ -812,4 +835,5 @@ el principal.
 `Content-Security-Policy` y `Strict-Transport-Security`. En la página web, la política de contenido completa sigue en su
 `<meta>`; la cabecera solo agrega que no se puede incrustar en otro sitio.
 
-**Documentación.** `/docs`, `/redoc` y `/openapi.json` responden 404. Para verlos en local: `DOCS_PUBLICOS=1`.
+**Documentación.** `/docs`, `/redoc` y `/openapi.json` responden 404 en el principal y en el verificador. La ficha A2A
+(`/.well-known/agent-card.json`) y `/health` siguen públicos. Para ver la documentación en local: `DOCS_PUBLICOS=1`.
