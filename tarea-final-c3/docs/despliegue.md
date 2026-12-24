@@ -207,3 +207,136 @@ heroku config:set AGENTE_PAUSADO=0 -a <app-principal>     # reactivar
   y una que ya estaba cerrando puede alcanzar a registrar su veredicto.
 - **Mientras dure**, avisa a Control de Gestión: las rendiciones pasan a revisión humana.
 - Un valor que no se reconoce también pausa.
+
+## 6. Despliegue de las correcciones del Curso 3
+
+Responsable: Sebastián. **Nadie empieza hasta que Alex avise.** Se despliegan las dos apps, una sola vez y con el
+mismo commit. Lo que resulte se anota en `entrega/despliegue.md`, sin claves.
+
+### 6.1 Antes de empezar
+
+- [ ] Alex dio el aviso y terminó la medición «antes» de los pares.
+- [ ] DAN-003 está en `main` y la suite pasa en ese commit.
+- [ ] Si `main` cambió las tablas después de `69545f7`, se repitió la prueba de 6.6.
+- [ ] Nadie usa el agente ni Gemini.
+
+```bash
+git fetch origin
+COMMIT=$(git rev-parse origin/main); echo "$COMMIT"     # el mismo para las dos apps
+```
+
+### 6.2 Anotar las versiones y respaldar la base
+
+```bash
+heroku releases -n 5 -a <app-principal>
+heroku releases -n 5 -a <app-verificador>
+heroku pg:backups:capture -a <app-principal>
+heroku pg:backups:info -a <app-principal>               # sin id muestra el último: debe decir Completed
+```
+
+Anota el id del respaldo, la hora y el tamaño. **Si no dice `Completed`, no se sigue.** El verificador no tiene base.
+
+### 6.3 Preparar la app principal
+
+1. Activar la versión en el registro. Vale desde el deploy siguiente:
+   `heroku labs:enable runtime-dyno-metadata -a <app-principal>`
+2. Crear `API_KEY_AUDITOR` y `API_KEY_REVISOR` en el panel de Heroku (Settings → Config Vars), para que no queden en el
+   historial de la terminal. Son largas, al azar, distintas entre sí y de `API_KEY_SERVICIO`. Las crea Sebastián y le
+   pasa la del auditor a Alex por privado.
+3. Revisar los nombres con `revisar_nombres` (§2). `DOCS_PUBLICOS` no va en ninguna app.
+4. Volver a mirar `heroku releases`: cada variable creó una versión. **La última antes del deploy es la de vuelta
+   atrás**, porque tiene el código anterior y las claves nuevas.
+
+### 6.4 Desplegar
+
+Primero el verificador. Solo si su `/health` da 200, la principal.
+
+```bash
+git push https://git.heroku.com/<app-verificador>.git "$COMMIT":refs/heads/main
+git push https://git.heroku.com/<app-principal>.git "$COMMIT":refs/heads/main
+```
+
+Si Heroku rechaza el push, no se fuerza: se revisa primero qué commit tiene publicado.
+
+### 6.5 Comprobar
+
+Además de la sección 3, y **antes** de avisar a Alex.
+
+**Sin Gemini:**
+
+```bash
+URL=$(heroku info -a <app-principal> -s | sed -n 's/^web_url=//p' | sed 's:/$::')
+URLV=$(heroku info -a <app-verificador> -s | sed -n 's/^web_url=//p' | sed 's:/$::')
+read -rs WEB; read -rs AUDITOR; read -rs REVISOR        # pega cada clave y Enter; no se muestran
+codigo() { curl -s -o /dev/null -w "%{http_code}\n" "$@"; }
+visto() { codigo -X POST "$URL/visto-bueno/V-no-existe" -H "Content-Type: application/json" \
+          -d '{"decision":"aprobar","motivo":"prueba"}' "$@"; }
+
+codigo "$URL/docs"; codigo "$URL/openapi.json"; codigo "$URLV/docs"        # 404 las tres
+curl -sI -X GET "$URL/health" | grep -ciE "^(x-content-type-options|x-frame-options|content-security-policy|strict-transport-security):"   # 4
+visto                                                                      # 401
+visto -H "X-API-Key: $WEB"; visto -H "X-API-Key: $AUDITOR"                 # 403 y 403
+visto -H "X-API-Key: $REVISOR"                                             # 404: la clave sirve, el veredicto no existe
+
+# Ráfaga: 12 mensajes sin texto. No llegan al agente, pero cuentan. Esperado: 422 y, al pasar de 10, 429.
+for i in $(seq 12); do codigo -X POST "$URL/chat" -H "X-API-Key: $WEB" -H "Content-Type: application/json" -d '{}' & done | sort | uniq -c
+```
+
+**Con Gemini,** una prueba a la vez, con ids y folios nuevos y ficticios:
+
+| Prueba | Clave | Esperado |
+|---|---|---|
+| Pregunta de política por `/v1/chat/completions` | auditor | En `GET /registro/{id}`: `canal = auditor`, `modelo` y `version` con valor |
+| Un gasto que cumple | web | Propuesta de aprobar, con `id_veredicto` |
+| El mismo gasto, igual | web | El mismo `id_veredicto` |
+| El mismo id con otro monto | web | «Observar», porque volvió con otros datos |
+| Otro id con el mismo RUT, tipo y folio de un gasto anterior | web | «Observar», por documento repetido |
+| Visto bueno de otro gasto aprobado, y pedir la reposición de su fondo | revisor y web | Entra a la reposición solo después del visto bueno |
+| Señal de riesgo (DAN-003): en el mensaje y solo en la glosa | auditor y web | El texto fijo de orientación, sin veredicto |
+
+Guarda cada `id_ejecucion`. Al terminar: `unset WEB AUDITOR REVISOR`.
+
+### 6.6 Si algo falla
+
+**Primero, pausar** (§5) si la app nueva responde pero se comporta mal. Conserva todos los controles y no toca la base.
+
+**Volver a la versión anterior** solo si la app no arranca o la pausa no alcanza:
+
+```bash
+heroku maintenance:on -a <app-principal>
+heroku rollback <versión anotada en 6.3> -a <app-principal>
+heroku rollback <versión anotada en 6.2> -a <app-verificador>
+```
+
+`rollback` recupera el código y las variables, **no la base**. La versión del 21/12 (`d78422f`) funciona con la base
+nueva, pero no tiene pausa, visto bueno ni control de reenvíos y duplicados. Por eso la app queda en mantenimiento hasta
+decidir con Alex. Se quita con `heroku maintenance:off -a <app-principal>`.
+
+> **Riesgo comprobado en local.** Si la versión anterior recibe de nuevo un gasto que ya tenía visto bueno, cambia sus
+> datos pero deja el mismo `id_veredicto`. Al publicar otra vez la versión nueva, ese visto bueno vale para los datos
+> cambiados: un gasto aprobado por $3.000 entró a la reposición por $90.000.
+
+Si la versión anterior alcanzó a recibir gastos, **antes de pedir una reposición** busca los que cambiaron:
+
+```sql
+-- heroku pg:psql -a <app-principal>   (solo lectura; esperado: 0 filas)
+SELECT v.id_gasto, v.id_veredicto, x.monto AS monto_revisado, v.monto AS monto_actual,
+       x.decision AS decision_revisada, v.decision AS decision_actual
+FROM veredictos v JOIN versiones_veredicto x USING (id_veredicto)
+WHERE (v.id_fondo, v.monto, v.decision, v.politica_sugerida, v.categoria_sugerida, v.cuenta_sugerida)
+   IS DISTINCT FROM
+      (x.id_fondo, x.monto, x.decision, x.politica_sugerida, x.categoria_sugerida, x.cuenta_sugerida);
+```
+
+Por cada fila, Control de Gestión rechaza ese `id_veredicto` (`POST /visto-bueno/{id_veredicto}`) y el gasto sale de la
+reposición. Si responde 409 porque el agente ya lo había rechazado, tampoco entra: no hay que hacer nada más.
+
+**Restaurar el respaldo es el último recurso.** Reemplaza la base completa y se pierde todo lo guardado después de
+6.2. Solo con el OK de Alex y Sebastián, y con la app en mantenimiento:
+`heroku pg:backups:restore <id del respaldo> DATABASE_URL -a <app-principal>`
+
+**Qué se probó** (2026-12-24, Postgres 16 local, datos ficticios, sin Gemini): sobre una misma base, guardar con
+`d78422f`, después con `69545f7`, otra vez con `d78422f` y otra vez con `69545f7`. No se perdió ninguna fila, las dos
+versiones leyeron y guardaron, y los gastos creados al volver atrás recibieron su `id_veredicto`. La consulta de arriba
+encontró el gasto cambiado y el rechazo lo sacó de la reposición. También se respaldó y restauró esa base con `pg_dump` y
+`pg_restore`. **No se probó** en Heroku: ni `rollback` con estas versiones ni restaurar un respaldo de la app.

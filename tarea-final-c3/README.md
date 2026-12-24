@@ -605,7 +605,7 @@ Según `docs/reparto.md` y los PR unidos a `main` (`gh pr list --state merged`).
 - [docs/mapa-evidencias.md](docs/mapa-evidencias.md): el estado de cada evidencia, con dueño.
 - [docs/contratos.md](docs/contratos.md): `/chat`, `GET /registro`, A2A (§5), tabla `ejecuciones`
   (§7) y n8n (§12).
-- [docs/despliegue.md](docs/despliegue.md): Config Vars, verificación después del deploy y la ventana del #119.
+- [docs/despliegue.md](docs/despliegue.md): Config Vars, verificación después del deploy, la ventana del #119 y el despliegue del Curso 3 con su vuelta atrás.
 - [docs/decisiones-alex.md](docs/decisiones-alex.md): decisiones de diseño.
 - [docs/pauta.md](docs/pauta.md) y [docs/reparto.md](docs/reparto.md): qué se evalúa y quién hace qué.
 - [docs/medicion-tiempos.md](docs/medicion-tiempos.md) y [docs/diagnostico-heroku-2026-11-29.md](docs/diagnostico-heroku-2026-11-29.md).
