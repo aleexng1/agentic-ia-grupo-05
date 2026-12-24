@@ -91,5 +91,5 @@ def test_una_falla_se_dice_y_no_se_inventa(cliente, filas, monkeypatch):
 
 
 def test_openapi_describe_la_puerta_y_su_clave(cliente):
-    esquema = cliente.get("/openapi.json").json()
+    esquema = cliente.app.openapi()  # /openapi.json está cerrado (contratos §17)
     assert esquema["paths"][RUTA]["post"]["security"] == [{"HTTPBearer": []}]

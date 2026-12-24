@@ -115,6 +115,7 @@ Errores (todos con el formato `{"detail": "mensaje en una línea"}`):
 |---|---|
 | 401 | Falta `X-API-Key` o no coincide |
 | 503 | El servidor no tiene `API_KEY_SERVICIO` configurada (no queda abierto) |
+| 429 | El canal superó su límite de solicitudes (§17). `Retry-After` dice cuántos segundos esperar |
 | 422 | El cuerpo no cumple el formato, o el texto está vacío o pasa de 4000 caracteres («El mensaje está vacío…», «…tiene N caracteres y el máximo es 4000…») |
 | 500 | Solo en modo asíncrono: configuración no válida (por ejemplo `TIEMPO_MAX_EJECUCION_SEG` o `MAX_EJECUCIONES_SIMULTANEAS`) |
 | 501 | Solo en modo síncrono: una pieza lanza `NotImplementedError` (el mensaje dice cuál) |
@@ -548,7 +549,8 @@ Nombres, para qué sirven y valores de ejemplo: ver `.env.example`. Las lee `src
   - `TIMEOUT_ROUTER_SEG`, el tiempo máximo por llamada del router a Gemini (10 s por defecto, §1);
   - `TIEMPO_MAX_EJECUCION_SEG` y `MAX_EJECUCIONES_SIMULTANEAS`, para `/chat` (§2);
   - `NEO4J_DATABASE`, el nombre de la base en Aura;
-  - `AGENTE_PAUSADO`, para pausar el agente (§14).
+  - `AGENTE_PAUSADO`, para pausar el agente (§14);
+  - `LIMITE_SOLICITUDES_10S`, `LIMITE_SOLICITUDES_HORA` y `DOCS_PUBLICOS`, para proteger la API (§17).
 - Las variables `*_REMOTO` y `REMOTO_*` de `.env.example` no las lee el código de las apps: son para
   probar contra Heroku.
 - Ampliación n8n (§12), solo en el principal:
@@ -785,3 +787,29 @@ del gasto. Se registra solo la diferencia; si el monto es menor, no se devuelve 
 usan los veredictos.
 
 **Migración:** la tabla se crea al primer uso. Los gastos aprobados antes de este punto quedan pendientes de visto bueno.
+
+---
+
+## 17. Límite de solicitudes, cabeceras y documentación (Curso 3, API-003, API-007 y API-008; Alex)
+
+Código: `src/comun/proteccion_http.py`, activado en `api/app.py`. Pruebas: `tests/test_proteccion_http.py`. Vale solo para
+el principal.
+
+**Límite por canal.** Cuenta las solicitudes `POST` con clave válida, por canal (§6):
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `LIMITE_SOLICITUDES_10S` | 10 en 10 segundos | Frenar ráfagas |
+| `LIMITE_SOLICITUDES_HORA` | 300 en una hora | Acotar el costo del modelo |
+
+- Al superarlo: `429`, `{"detail": "Demasiadas solicitudes seguidas. Vuelve a intentarlo en N s."}` y la cabecera `Retry-After: N`.
+  La solicitud no llega al agente, no gasta Gemini y no deja fila en `ejecuciones`.
+- Una solicitud rechazada (sin clave o por el límite) no cuenta. Los `GET` tampoco: la web consulta `/registro` seguido.
+- `0` apaga ese límite. Un valor no válido usa el de por defecto y lo avisa en el log.
+- La cuenta vive en la memoria del proceso, que es uno solo (§2): se reinicia con cada deploy.
+
+**Cabeceras.** Toda respuesta, también los rechazos, trae `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Content-Security-Policy` y `Strict-Transport-Security`. En la página web, la política de contenido completa sigue en su
+`<meta>`; la cabecera solo agrega que no se puede incrustar en otro sitio.
+
+**Documentación.** `/docs`, `/redoc` y `/openapi.json` responden 404. Para verlos en local: `DOCS_PUBLICOS=1`.
