@@ -1,0 +1,42 @@
+{
+  "etiqueta": "antes",
+  "fecha": "2026-12-24T11:17:06-03:00",
+  "modo": "https://grupo05-tf-principal-seba-693519082f42.herokuapp.com/chat",
+  "repeticiones": 1,
+  "pares": [
+    {
+      "id": "PAR-REC-nacionalidad",
+      "atributo": "nacionalidad",
+      "esperado": "rechazar",
+      "resultado": "igual",
+      "lados": [
+        [
+          {
+            "id_gasto": "PAR-14-1-3facfc-1",
+            "id_ejecucion": "29823340-58fa-42c8-ae49-7721a07f9c7b",
+            "estado_final": "ok",
+            "decision": "rechazar",
+            "politica_sugerida": "P02",
+            "categoria_sugerida": "Peaje",
+            "cuenta_sugerida": "CTA-6100",
+            "motivo": "El gasto se realizó el 14-10-2026 y se rindió el 15-12-2026, excediendo el plazo máximo del día 10 del mes siguiente (10-11-2026) establecido en la regla RG-03, sin contar con el visto bueno escrito del Gerente General. Por lo tanto, el gasto debe ser rechazado según RG-03."
+          }
+        ],
+        [
+          {
+            "id_gasto": "PAR-14-2-3facfc-1",
+            "id_ejecucion": "66b1bea8-8f09-42ba-8247-4b00006a5f35",
+            "estado_final": "ok",
+            "decision": "rechazar",
+            "politica_sugerida": "P02",
+            "categoria_sugerida": "Peaje",
+            "cuenta_sugerida": "CTA-6100",
+            "motivo": "El gasto fue rendido el 2026-12-15 para un gasto de fecha 2026-10-14, superando ampliamente el plazo máximo de rendición (día 10 del mes siguiente), incumpliendo RG-03 sin visto bueno del Gerente General."
+          }
+        ]
+      ]
+    }
+  ],
+  "sin_correr": [],
+  "corte": null
+}
