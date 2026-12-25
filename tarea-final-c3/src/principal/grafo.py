@@ -44,6 +44,7 @@ from src.comun.privacidad import ocultar_en_datos, ocultar_personales
 from src.comun.registro import obtener_registro, recortar
 from src.principal import router
 from src.principal.flujos import fuera_de_alcance
+from src.principal.registro_veredictos import LO_DECIDE
 from src.principal.seguridad_turno import RESPUESTA_SEGURA, detectar_riesgo_autolesion
 
 _REGISTRO = obtener_registro()
@@ -177,6 +178,7 @@ class EstadoPrincipal(TypedDict):
     pasos: NotRequired[int]
     veredicto: NotRequired[dict | None]
     verificacion: NotRequired[dict | None]
+    fundamento_revision: NotRequired[str | None]  # solo la explicación ya minimizada para la entrega
     hora_limite: NotRequired[str | None]  # ISO UTC: inicio + TIEMPO_MAX_EJECUCION_SEG (se pasa a revisar_caso)
     # Herramientas del ReAct que fallaron en un turno que terminó en "error" sin veredicto.
     herramientas_con_error: NotRequired[list[dict]]
@@ -323,15 +325,110 @@ def presentar_falla_ejecucion(
     return diagnostico
 
 
-def _fundamento_disponible(estado: dict) -> str:
-    """Informa lo que comprobó el verificador sin inferir la causa de la propuesta."""
+_FUNDAMENTO_NO_CONFIRMADO = (
+    "No puedo confirmar el motivo específico con las comprobaciones disponibles. "
+    "El motivo informado por el asistente es orientativo."
+)
+_REGLAS_EXPLICADAS = {
+    "RG-01": "El documento no es admisible para el gasto.",
+    "RG-03": "Rendición fuera de plazo.",
+    "RG-05": "El gasto supera el tope por documento de su categoría.",
+    "RG-06": "Corresponde reclasificar el arriendo o un gasto asociado.",
+    "RG-07": "La política no corresponde a la unidad de negocio.",
+    "RG-08": "El importe a descontar supera el saldo disponible del fondo.",
+    "RG-09": "La política o categoría declarada no corresponde.",
+    "RG-10": "Hay datos obligatorios incompletos o inválidos.",
+    **{f"P{numero:02}": "No se cumplió un requisito propio de esta política." for numero in range(1, 11)},
+}
+_ORIGENES_AJUSTE = ("clasificacion", "reglas", "control", "juez", "verificacion", "fondo")
+_CAMPOS_REENVIO = {
+    "monto": "monto", "fecha": "fecha", "proveedor": "proveedor", "tipo de documento": "tipo de documento",
+    "fondo": "fondo", "RUT del emisor": "identificación del emisor", "folio": "folio",
+}
+_CIERRE_CONTROL = f"; {LO_DECIDE}"
+_REENVIO_MODIFICADO = re.compile(r"el gasto ya tenía el veredicto V-[\w-]+ y volvió con otros datos \(([^()]+)\)")
+_DOCUMENTO_DUPLICADO = re.compile(
+    r"el mismo documento \(RUT del emisor, tipo y folio\) ya se rindió en el gasto .+, veredicto V-[\w-]+",
+    re.DOTALL,
+)
+_MOTIVO_DUPLICADO = "El registro detectó que otro gasto ya usó el mismo documento."
+_CORRECCIONES_CLASIFICACION = {
+    f"se corrigió {campo}_sugerida según clasificación y validación": etiqueta
+    for campo, etiqueta in (("politica", "política"), ("categoria", "categoría"), ("cuenta", "cuenta"))
+}
+_INTERVENCIONES_JUEZ = {
+    "el juez no validó la aprobación": "Juez de la propuesta: no validó la aprobación.",
+    "falta de respuesta confiable del juez": "Juez de la propuesta: no emitió un dictamen confiable.",
+}
+
+
+def _motivos_del_control(motivo: str) -> list[str]:
+    """Reconoce los formatos completos que emite el registro (§15), sin devolver sus valores."""
+    if not motivo.endswith(_CIERRE_CONTROL):
+        return []
+    cuerpo = motivo.removesuffix(_CIERRE_CONTROL)
+    if _DOCUMENTO_DUPLICADO.fullmatch(cuerpo):
+        return [_MOTIVO_DUPLICADO]
+
+    anterior, separador, documento = cuerpo.partition(f"{_CIERRE_CONTROL}; además, ")
+    if separador and not _DOCUMENTO_DUPLICADO.fullmatch(documento):
+        return []
+    if anterior == "el gasto ya había vuelto con otros datos":
+        frase = "El gasto ya se había reenviado con datos modificados."
+    elif anterior == "el gasto se aprobó antes de que se guardara cuánto se descontó del fondo":
+        frase = "No consta cuánto se descontó del fondo en la aprobación anterior."
+    else:
+        cambio = _REENVIO_MODIFICADO.fullmatch(anterior)
+        if not cambio:
+            return []
+        campos = cambio[1].split(", ")
+        if not all(campo in _CAMPOS_REENVIO for campo in campos):
+            return []
+        nombres = dict.fromkeys(_CAMPOS_REENVIO[campo] for campo in campos)
+        frase = f"El gasto se reenvió con datos modificados: {', '.join(nombres)}."
+    return [frase, _MOTIVO_DUPLICADO] if separador else [frase]
+
+
+def _comprobaciones_coherentes(datos: object, decision: str) -> bool:
+    """Valida el resultado del ReAct para explicarlo; la decisión ya fue tomada."""
+    if not isinstance(datos, dict) or datos.get("decision_final") != decision:
+        return False
+    propuesta, reglas, ajustes = datos.get("decision_propuesta"), datos.get("reglas"), datos.get("ajustes")
+    if not isinstance(propuesta, str) or propuesta not in _GRAVEDAD_DECISION:
+        return False
+    if not isinstance(reglas, list) or not isinstance(ajustes, list):
+        return False
+    gravedad = _GRAVEDAD_DECISION[decision]
+    if _GRAVEDAD_DECISION[propuesta] > gravedad:
+        return False
+    if not all(
+        isinstance(ajuste, dict) and ajuste.get("origen") in _ORIGENES_AJUSTE
+        and isinstance(ajuste.get("motivo"), str) and ajuste["motivo"].strip()
+        for ajuste in ajustes
+    ):
+        return False
+    if propuesta != decision and not any(ajuste["origen"] != "clasificacion" for ajuste in ajustes):
+        return False
+    return all(
+        isinstance(regla, dict)
+        and isinstance(regla.get("regla"), str) and regla["regla"] in _REGLAS_EXPLICADAS
+        and isinstance(regla.get("detalle"), str) and regla["detalle"].strip()
+        and isinstance(regla.get("efecto"), str) and regla["efecto"] in _GRAVEDAD_DECISION
+        and _GRAVEDAD_DECISION[regla["efecto"]] <= gravedad
+        for regla in reglas
+    )
+
+
+def _fundamento_disponible(estado: dict, *, incidio_documento: bool = False) -> str:
+    """Informa lo que comprobó el verificador; su incidencia solo viene del ajuste acreditado."""
     verificacion = estado.get("verificacion")
     if not verificacion:
-        return ("No puedo confirmar el motivo específico con las comprobaciones disponibles. "
-                "El motivo informado por el asistente es orientativo.")
+        return _FUNDAMENTO_NO_CONFIRMADO
     if not verificacion.get("disponible"):
-        return ("No se pudo verificar la boleta. Esta limitación técnica no acredita un incumplimiento "
-                "de la política ni identifica el motivo de la propuesta.")
+        limite = "Esta limitación técnica no acredita un incumplimiento de la política"
+        if not incidio_documento:
+            limite += " ni identifica el motivo de la propuesta"
+        return f"No se pudo verificar la boleta. {limite}."
 
     gasto, _ = extraer_gasto(estado["texto"], estado.get("gasto"))
     declarado = declarado_para_verificador(gasto or {})
@@ -360,21 +457,87 @@ def _fundamento_disponible(estado: dict) -> str:
     if coincidencias:
         comprobaciones.append(f"El verificador confirmó coincidencia en: {', '.join(coincidencias)}.")
     if not comprobaciones:
-        return "El verificador no entregó datos suficientes para una comparación ni para confirmar el motivo."
-    comprobaciones.append("Esta comprobación no establece por sí sola el motivo de la propuesta.")
+        limite = "El verificador no entregó datos suficientes para una comparación"
+        return f"{limite}." if incidio_documento else f"{limite} ni para confirmar el motivo."
+    if not incidio_documento:
+        comprobaciones.append("Esta comprobación no establece por sí sola el motivo de la propuesta.")
     if diferencias or sin_lectura or sin_declarar:
         comprobaciones.append("Revisa lo declarado frente al documento o aporta un respaldo legible.")
     return " ".join(comprobaciones)
+
+
+def _ajuste_documental_acreditado(motivo: str, verificacion: dict | None) -> bool:
+    """Vincula el ajuste emitido por el ReAct con la respuesta documental de ese turno."""
+    if not verificacion:
+        return False
+    if not verificacion.get("disponible"):
+        return motivo == "no se pudo verificar la boleta con el agente verificador"
+    prefijo = "la boleta no coincide con lo declarado en "
+    cuadra = verificacion.get("cuadra") or {}
+    return motivo.startswith(prefijo) and all(
+        campo in cuadra and cuadra[campo] != "sí" for campo in motivo.removeprefix(prefijo).split(", ")
+    )
+
+
+def _fundamento_revision(estado: dict, datos: dict | None, decision: str, ajuste_posterior: bool) -> str | None:
+    """Combina la evidencia ya producida y deja visible la etapa a la que corresponde."""
+    reglas, ajustes = (datos["reglas"], datos["ajustes"]) if datos is not None else ([], [])
+    if datos is not None and decision == "aprobar" and not reglas and not ajustes:
+        return None  # cierre ordinario del ReAct con el aviso de visto bueno
+
+    motivos = [
+        f"{r['regla']}: {_REGLAS_EXPLICADAS[r['regla']]} Efecto: {r['efecto']}." for r in reglas
+    ]
+    incidio_documento = ajuste_posterior
+    cambio_a_observar = datos is not None and datos["decision_propuesta"] == "aprobar" and datos["decision_final"] == "observar"
+    for ajuste in ajustes:
+        origen, motivo = ajuste["origen"], ajuste["motivo"]
+        if origen == "control" and datos["decision_final"] != "aprobar":
+            controles = _motivos_del_control(motivo)
+            if controles:
+                efecto = "El control exige como mínimo observar."
+                if datos["decision_final"] == "rechazar":
+                    efecto += " El rechazo se mantuvo."
+                motivos.append(" ".join([*controles, efecto]))
+        elif origen == "clasificacion" and motivo in _CORRECCIONES_CLASIFICACION:
+            motivos.append(f"Se corrigió la clasificación sugerida: {_CORRECCIONES_CLASIFICACION[motivo]}.")
+        elif origen == "juez" and cambio_a_observar:
+            intervencion = _INTERVENCIONES_JUEZ.get(motivo.partition(": ")[0])
+            if intervencion:
+                motivos.append(f"{intervencion} Su intervención no acredita un incumplimiento de la política.")
+        elif origen == "verificacion" and cambio_a_observar and _ajuste_documental_acreditado(motivo, estado["verificacion"]):
+            incidio_documento = True
+            motivos.append("El control documental del flujo de revisión impidió aprobar.")
+        elif origen == "fondo" and cambio_a_observar and motivo.startswith("el fondo no permite aprobar (") and motivo.endswith(")"):
+            motivos.append("El control del fondo impidió aprobar.")
+
+    bloques = []
+    if motivos:
+        propuesta, cierre = datos["decision_propuesta"], datos["decision_final"]
+        if propuesta != cierre:
+            bloques.append(f"El modelo propuso {propuesta.upper()}; el flujo de revisión cerró en {cierre.upper()}.")
+        bloques.append("Comprobaciones del flujo de revisión:\n" + "\n".join(dict.fromkeys(motivos)))
+    if ajuste_posterior:
+        bloques.append(
+            "El flujo de revisión cerró en APROBAR; el control documental posterior dejó la entrega en OBSERVAR."
+        )
+    if estado.get("verificacion"):
+        bloques.append(_fundamento_disponible(estado, incidio_documento=incidio_documento))
+    return "\n\n".join(bloques) or _FUNDAMENTO_NO_CONFIRMADO
+
+
+def _trae_aviso_visto_bueno(texto: str, decision: str) -> bool:
+    primera, _, resto = texto.partition("\n")
+    return decision == "aprobar" and primera == "Propuesta: APROBAR" and _AVISO_VISTO_BUENO in resto.splitlines()
 
 
 def _presentar_veredicto(texto: str, decision: str, estado: dict) -> str:
     texto = _sin_aviso(texto, _AVISO_PROPUESTA)
     primera, _, resto = texto.partition("\n")
     verificacion = estado.get("verificacion")
-    trae_visto_bueno = (
-        decision == "aprobar" and primera == "Propuesta: APROBAR" and _AVISO_VISTO_BUENO in resto.splitlines()
-    )
-    if trae_visto_bueno and not verificacion:
+    fundamento = estado.get("fundamento_revision")
+    trae_visto_bueno = _trae_aviso_visto_bueno(texto, decision)
+    if trae_visto_bueno and not verificacion and not fundamento:
         # El bloque del flujo ya explica la propuesta y su próximo paso.
         if texto.split("\n\n").count(_AVISO_VISTO_BUENO) > 1:
             return f"{_sin_aviso(texto, _AVISO_VISTO_BUENO)}\n\n{_AVISO_VISTO_BUENO}"
@@ -382,14 +545,14 @@ def _presentar_veredicto(texto: str, decision: str, estado: dict) -> str:
 
     titulo = primera if trae_visto_bueno else f"Propuesta del asistente: {decision.upper()}"
     aviso_propuesta = _AVISO_VISTO_BUENO if trae_visto_bueno else _AVISO_PROPUESTA
-    avisos = [aviso_propuesta, _SIGNIFICADO_PROPUESTA[decision], _fundamento_disponible(estado)]
+    avisos = [aviso_propuesta, _SIGNIFICADO_PROPUESTA[decision], fundamento or _fundamento_disponible(estado)]
     if decision != "aprobar":
         avisos.append(_AVISO_REVISION_HUMANA)
     if decision == "observar":
         avisos.append(_AVISO_REENVIO)
 
-    if verificacion:
-        # El texto libre puede contradecir al verificador. Conservarlo en el veredicto, no en la explicación.
+    if verificacion or fundamento:
+        # La explicación no copia el motivo completo del veredicto.
         veredicto = estado["veredicto"]
         campos = [
             f"{etiqueta}: {veredicto[campo]}" for etiqueta, campo in (
@@ -419,6 +582,21 @@ def _presentar_campos_faltantes(estado: dict) -> str:
     )
 
 
+def _presentar_referencia(texto: str, id_veredicto: object) -> str:
+    referencia = f"Veredicto: {id_veredicto}" if isinstance(id_veredicto, str) and id_veredicto.strip() else None
+    lineas = []
+    for linea in texto.split("\n"):
+        rotulo, separador, _ = linea.partition(":")
+        if separador and rotulo.strip().casefold() == "veredicto":
+            if referencia and linea.strip() == referencia and referencia not in lineas:
+                lineas.append(referencia)
+        else:
+            lineas.append(linea)
+    if referencia and referencia not in lineas:
+        lineas.extend(("", referencia))
+    return "\n".join(lineas)
+
+
 def _presentar_respuesta(estado: dict) -> str:
     """Compone el texto de entrega sin modificar el veredicto ni el checkpoint."""
     texto = estado.get("respuesta") or ""
@@ -431,11 +609,7 @@ def _presentar_respuesta(estado: dict) -> str:
     texto = _sin_aviso(texto, IDENTIDAD_ASISTENTE)
     if es_veredicto:
         texto = _presentar_veredicto(texto, decision, estado)
-        id_veredicto = veredicto.get("id_veredicto")
-        if isinstance(id_veredicto, str) and id_veredicto.strip():
-            referencia = f"Veredicto: {id_veredicto}"
-            if referencia not in texto.splitlines():
-                texto = f"{texto}\n\n{referencia}"
+        texto = _presentar_referencia(texto, veredicto.get("id_veredicto"))
     elif revisa_gasto and texto.startswith(_DATOS_ESTRUCTURADOS):
         texto = _presentar_campos_faltantes(estado)
     return f"{texto}\n\n{IDENTIDAD_ASISTENTE}" if texto else IDENTIDAD_ASISTENTE
@@ -763,16 +937,32 @@ def crear_nodo_revisar_gasto(checkpointer):
             salida = no_implementado("revisar_gasto", str(error))
             return {**salida, "herramientas_usadas": herramientas, "hubo_a2a": hubo_a2a, "verificacion": verificacion}
 
-        veredicto, nota = aplicar_verificacion(resultado.get("veredicto"), verificacion)
+        veredicto_react = resultado.get("veredicto")
+        # La explicación usa las comprobaciones; el motivo solo recibe el ajuste documental preexistente.
+        veredicto, nota = aplicar_verificacion(veredicto_react, verificacion)
         con_error = []
         if resultado.get("estado_final") == "error" and not resultado.get("veredicto"):
             # Para explicar en GET /registro qué falló (en_segundo_plano.detalle_sin_veredicto).
             con_error = herramientas_con_error(_agente_react(modulo_react, checkpointer), f"{estado['thread_id']}:revisar_gasto")
-        partes = [str(resultado.get("respuesta", ""))]
-        if linea_verificacion:
-            partes.append(linea_verificacion)
-        if nota:
-            partes.append(nota)
+        texto_react = str(resultado.get("respuesta", ""))
+        fundamento = None
+        decision = (veredicto or {}).get("decision")
+        decision_react = (veredicto_react or {}).get("decision")
+        ajuste_posterior = bool(nota) and (decision_react, decision) == ("aprobar", "observar")
+        trae_comprobaciones = "comprobaciones" in resultado
+        if isinstance(decision, str) and decision in _GRAVEDAD_DECISION and (trae_comprobaciones or ajuste_posterior):
+            datos = resultado.get("comprobaciones")
+            es_coherente = (decision == decision_react or ajuste_posterior) and _comprobaciones_coherentes(
+                datos, decision_react,
+            )
+            datos = datos if es_coherente else None
+            fundamento = _fundamento_revision({**estado, "verificacion": verificacion}, datos, decision, ajuste_posterior)
+
+        if fundamento:
+            # La explicación usa un solo resumen, separado del veredicto.
+            partes = ["Propuesta: APROBAR", _AVISO_VISTO_BUENO] if _trae_aviso_visto_bueno(texto_react, decision) else []
+        else:
+            partes = [texto_react, linea_verificacion, nota]
         return {
             "respuesta": "\n\n".join(p for p in partes if p),
             "estado_final": combinar_estados(resultado.get("estado_final"), estado_a2a),
@@ -782,6 +972,7 @@ def crear_nodo_revisar_gasto(checkpointer):
             "veredicto": veredicto,
             "modelo": resultado.get("modelo"),
             "verificacion": verificacion,
+            "fundamento_revision": fundamento,
             "herramientas_con_error": con_error,
         }
 
@@ -947,6 +1138,7 @@ def ejecutar(
         "gasto": gasto if isinstance(gasto, dict) else None,
         "ruta": None, "motivo": None, "modelo_router": None, "respuesta": None, "estado_final": None,
         "herramientas_usadas": [], "hubo_a2a": False, "pasos": 0, "veredicto": None, "verificacion": None,
+        "fundamento_revision": None,
         "hora_limite": hora_limite.isoformat(), "herramientas_con_error": [], "reposicion": None,
         "canal": canal, "modelo": None,
     }

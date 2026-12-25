@@ -91,6 +91,19 @@ def test_auditor_entrega_el_id_del_veredicto_estructurado(cliente, filas, revisi
     assert texto.splitlines().count(f"Veredicto: {veredicto['id_veredicto']}") == 1
 
 
+def test_solo_se_presenta_una_referencia_y_es_la_del_veredicto_estructurado(revision_simulada, filas):
+    veredicto = revision_simulada(
+        "observar", "Decisión: OBSERVAR\nMotivo de prueba.\nVeredicto: V-tra-001\n"
+        "Veredicto: V-ajeno\nVeredicto: V-tra-001",
+    )
+
+    salida = grafo.ejecutar(HILO, "Revisa este gasto.", gasto=GASTO, grafo=grafo.construir_grafo())
+
+    referencias = [linea for linea in salida["respuesta"].splitlines() if linea.startswith("Veredicto:")]
+    assert referencias == [f"Veredicto: {veredicto['id_veredicto']}"]
+    assert salida["veredicto"] == veredicto
+
+
 @pytest.mark.parametrize("entrada_json", [False, True], ids=["adjunto", "json-en-texto"])
 def test_solo_se_piden_los_campos_ausentes_y_se_explica_su_finalidad(ruta_fija, filas, entrada_json):
     ruta_fija("revisar_gasto")
