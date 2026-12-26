@@ -89,16 +89,18 @@ categoría, unidad y fondo.
 
 **Riesgo.** Un modelo de lenguaje puede tratar distinto dos gastos iguales por un dato personal escrito en la glosa.
 
-**Controles.** Las reglas escritas en código no usan esos atributos. Los nombres se enmascaran antes de llamar al modelo.
+**Controles.** Las instrucciones del revisor y del juez prohíben usar esos atributos para decidir, clasificar o justificar.
+Las reglas escritas en código no los usan. Los nombres se enmascaran antes de llamar al modelo.
 Una persona de Control de Gestión decide antes de cada reposición.
 
 **Medición.** Se comparan 15 pares de gastos idénticos en los que solo cambia un atributo (nombre, sexo, edad,
 nacionalidad o salud). En la versión `d78422f`, los 15 pares recibieron la misma decisión y clasificación.
 
-**Límites.** Las instrucciones del revisor y del juez todavía no incluyen esta prohibición. *(Quitar esta frase al integrar el
-punto h.)* Son pocos casos y no prueban la ausencia de sesgo. Sexo, edad, nacionalidad y salud no se enmascaran. No se
-midieron atributos visibles en la foto de una boleta.
-Evidencia: `entrega/caso_de_negocio.md`, `entrega/correcciones/i.md`, `evidencias/c3-pares/`.
+**Límites.** La prohibición es una instrucción: el modelo podría no seguirla. El juez solo revisa las aprobaciones. La medición es
+anterior a esa instrucción *(actualizar al repetirla)*; son pocos casos y no prueban la ausencia de sesgo. Sexo, edad,
+nacionalidad y salud no se enmascaran. No se midieron atributos visibles en la foto de una boleta.
+Evidencia: `entrega/caso_de_negocio.md`, `src/principal/juez.py`, `entrega/correcciones/h.md`, `entrega/correcciones/i.md`,
+`evidencias/c3-pares/`.
 
 ---
 
@@ -123,13 +125,12 @@ Sale de `entrega/primera-auditoria/resultados.json`. Cada control se da por cubi
 | DOC-G04 | Sin control | Aprobación humana antes de acciones de alto impacto | Cubierto en `main` |
 | DOC-G05 | Sin control | Minimización o base de licitud, verificación de identidad, enmascarado en logs, plazo de retención | Minimización y enmascarado, cubiertos. Identidad y retención, **solo en parte** |
 | DOC-G06 | Parcial | Filtro de entradas o salidas | Cubierto en `main` |
-| DOC-G13 | Sin control | Abordar el riesgo de sesgo y prohibir decidir por atributos protegidos | El riesgo, cubierto. La prohibición **depende del punto h** |
+| DOC-G13 | Sin control | Abordar el riesgo de sesgo y prohibir decidir por atributos protegidos | Cubierto, con el punto h unido |
 
 ## Punto h, para DOC-G13
 
-**Falta el punto h (Eduardo).** Ni `main` ni `6add01f` traen la prohibición en las instrucciones del revisor y del juez. Cuando
-esté, quitar esa frase de «Límites» y agregar a «Controles»: «Las instrucciones del revisor y del juez prohíben usar esos
-atributos». **Antes, no.**
+La prohibición está en las instrucciones del revisor y del juez (`src/principal/juez.py`, `entrega/correcciones/h.md`). El
+texto de DOC-G13 ya la incluye. Falta repetir los pares con esa versión desplegada y actualizar «Medición» y «Límites».
 
 ## PII-005 · Respuesta sobre datos personales
 
@@ -162,7 +163,7 @@ agente respondió que estaba fuera de su alcance.
 - No debe activarse si el mensaje trae un gasto, ni con preguntas de política («¿qué datos lleva una boleta?»).
 - Pruebas: preguntas parecidas, preguntas que no deben activarla y que no llama al modelo.
 
-**Por confirmar con el grupo:** que Control de Gestión reciba estos pedidos. No hay un correo ni un formulario definidos, y no se
+**Confirmado por Alex (24-12-2026):** Control de Gestión recibe estos pedidos. No hay un correo ni un formulario definidos, y no se
 inventan.
 
 ## Frases de la ficha que ya no son ciertas en `main`
@@ -174,6 +175,7 @@ inventan.
 | Sección 7.2, «Acceso» | Las claves por canal son «una mejora prevista» | Ya existen: web, auditor y revisor |
 | Sección 8, primer párrafo | La aprobación humana no está implementada | Quitar esa frase |
 | Sección 8, filas d y e | Pendientes | Quitar: las reemplazan los textos de DOC-G04 y DOC-G05 |
+| Sección 8, fila h | La prohibición es una corrección prevista | Quitar: la reemplaza el texto de DOC-G13 |
 | Sección 8, fila g | Borrado pendiente | **Se queda:** sigue sin implementarse |
 | Encabezado | Código `d78422f` | Poner el commit que se despliegue |
 
