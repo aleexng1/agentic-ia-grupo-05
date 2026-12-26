@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import re
+from collections.abc import Iterator
 from contextvars import ContextVar
 from typing import Literal
 
@@ -28,7 +29,6 @@ _MOTIVOS = {
     "reposicion_fondo": "Solicitud de reposición de un fondo por rendir.",
 }
 _CAMPOS_GASTO = {*Gasto.__annotations__, "rut_emisor", "folio"}
-_CAMPOS_CONTEXTO = ("proveedor", "politica_declarada", "categoria_declarada", "unidad_negocio", "cargo")
 _UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _RUT = r"(?:[0-9]{1,2}\.[0-9]{3}\.[0-9]{3}|[0-9]{7,8})-[0-9k]"
 # IDs del golden set con boleta, del evaluador de pares y de la captura de memoria.
@@ -38,7 +38,7 @@ _ID_GASTO_HISTORICO = (
 _CODIGO_GRUA = r"GH-[0-9]{2}"
 _ORDEN_ANUAL = r"OT-[0-9]{4}-[0-9]{4}"
 _REFERENCIA = re.compile(
-    rf"(?<![\w-])(?:FR-[0-9]{{3}}|G-[0-9]{{3,4}}|CTA-[0-9]{{4}}|"
+    rf"(?<![\w-])(?:FR-[0-9]+|G-[0-9]+(?:-[0-9]+)*|CTA-[0-9]{{4}}|"
     rf"{_ID_GASTO_HISTORICO}|{_CODIGO_GRUA}|{_ORDEN_ANUAL}|"
     rf"V-{_UUID}|conv-(?:{_UUID}|[0-9a-f]{{32}})|{_UUID}|{_RUT})(?![\w-])",
     re.IGNORECASE,
@@ -48,18 +48,15 @@ _ID_GASTO = rf"(?:[A-Z]{{1,10}}|G-[A-Z]{{1,10}})-[0-9]{{1,16}}|{_ID_GASTO_HISTOR
 _PATENTE = r"[A-Z]{2}(?:[- ]?[A-Z]{2}[- ]?[0-9]{2}|[- ]?[0-9]{2}[- ]?[0-9]{2})"
 _ORDEN = r"(?:OT[- ]?)?[0-9]+"
 _FOLIO_EN_PROSA = re.compile(r"(?<![\w-])(folio[ \t]+(?:n[°º]\s*)?)[0-9]+(?![\w-])", re.IGNORECASE)
-_FORMATOS_GASTO = {
-    "fecha_gasto": r"[0-9]{4}-[0-9]{2}-[0-9]{2}",
-    "fecha_rendicion": r"[0-9]{4}-[0-9]{2}-[0-9]{2}",
-    "tipo_documento": r"boleta|factura|voucher",
+_REFERENCIAS_ESTRUCTURADAS = {
     "id": _ID_GASTO,
-    "id_fondo": r"FR-[0-9]{3}",
-    # La forma de un código interno de grúa no acredita que la grúa exista.
     "patente": rf"{_PATENTE}|{_CODIGO_GRUA}",
     "numero_ot": rf"{_ORDEN}|{_ORDEN_ANUAL}",
     "rut_emisor": _RUT,
-    "folio": r"[0-9]+",
 }
+_NUMEROS = re.compile(r"[\d\s.,/+$€%-]+")
+_LLAVE_LITERAL = re.compile(r"\{\{[^{}]*\}\}")
+_INICIO_JSON = re.compile(r'\{\s*"|\[\s*["{\[\d-]|\[\s*(?:true|false|null)\b')
 _EN_CLASIFICACION = ContextVar("en_clasificacion_de_riesgo", default=False)
 
 
@@ -152,6 +149,10 @@ class ClasificacionInvalida(RuntimeError):
         self.modelos = list(modelos)
 
 
+class ProyeccionInsegura(ClasificacionInvalida):
+    """No se pudo preparar una entrada segura; todavía no se llamó al proveedor."""
+
+
 def diagnostico_proveedor(error: Exception) -> str:
     mensaje = errores.traducir_error(error)
     if mensaje in errores._MENSAJES_CONOCIDOS:
@@ -219,89 +220,106 @@ def _sin_duplicados(pares: list[tuple]) -> dict:
     return datos
 
 
-def separar_gasto(texto: str) -> tuple[str, dict | None]:
+def separar_gasto(texto: str) -> tuple[str, list[dict | list]]:
+    """Separa los bloques de datos de la prosa; no selecciona ni valida una rendición."""
     decodificador = json.JSONDecoder(object_pairs_hook=_sin_duplicados)
-    gasto = None
+    estructuras = []
     partes = []
     desde = 0
-    for inicio, caracter in enumerate(texto):
-        if inicio < desde or caracter not in "{[":
+    fin_literal = 0
+    for posible in re.finditer(r"[\{\[]", texto):
+        inicio = posible.start()
+        if inicio < max(desde, fin_literal):
+            continue
+        literal = _LLAVE_LITERAL.match(texto, inicio)
+        if literal and not _INICIO_JSON.match(texto, inicio + 1):
+            fin_literal = literal.end()
             continue
         try:
             datos, fin = decodificador.raw_decode(texto, inicio)
-        except (json.JSONDecodeError, RecursionError):
-            if texto[inicio + 1:].lstrip().startswith(('"', '{', '[')):
-                raise ClasificacionInvalida("El JSON no se pudo interpretar para la clasificación.") from None
+        except json.JSONDecodeError:
+            if _INICIO_JSON.match(texto, inicio):
+                raise ProyeccionInsegura("El JSON no se pudo separar para clasificar.") from None
             continue
-        if gasto is not None or not isinstance(datos, dict) or "monto" not in datos:
-            raise ClasificacionInvalida("El contenido estructurado no permite una clasificación segura.")
-        _validar_gasto(datos)
+        except (ClasificacionInvalida, RecursionError, ValueError):
+            raise ProyeccionInsegura("El JSON no se pudo separar para clasificar.") from None
         partes.append(texto[desde:inicio])
-        gasto, desde = datos, fin
+        estructuras.append(datos)
+        desde = fin
     partes.append(texto[desde:])
-    return "\n".join(partes).strip(), gasto
+    return "\n".join(partes).strip(), estructuras
 
 
-def _validar_gasto(gasto: dict) -> None:
-    """Valida los campos presentes, sin exigir que la rendición ya esté completa."""
-    if gasto.keys() - _CAMPOS_GASTO:
-        raise ClasificacionInvalida("El gasto contiene campos que no se pueden separar de forma segura.")
-    for campo, valor in gasto.items():
-        if valor is None or (isinstance(valor, str) and valor == ""):
-            continue
-        if campo == "monto" or campo == "vb_gerente_general":
-            tipo = int if campo == "monto" else bool
-            valido = type(valor) is tipo
-        elif campo == "folio" and type(valor) is int:
-            valido = valor >= 0
-        elif campo in _FORMATOS_GASTO:
-            valido = isinstance(valor, str) and len(valor) <= 100 and re.fullmatch(
-                _FORMATOS_GASTO[campo], valor, re.IGNORECASE,
-            )
-        else:
-            valido = isinstance(valor, str) and len(valor) <= LARGO_MAXIMO
-        if not valido:
-            raise ClasificacionInvalida("Un campo del gasto no tiene un formato seguro para clasificar.")
+def textos_de_datos(datos: object, campo: str = "") -> Iterator[tuple[str, str]]:
+    """Recorre los textos sin reconstruir los objetos ni incorporar sus valores numéricos."""
+    if isinstance(datos, str):
+        yield campo, datos
+    elif isinstance(datos, dict):
+        for nombre, valor in datos.items():
+            if nombre not in _CAMPOS_GASTO:
+                yield "", nombre
+            yield from textos_de_datos(valor, nombre)
+    elif isinstance(datos, list):
+        for valor in datos:
+            yield from textos_de_datos(valor, campo)
 
 
-def _enmascarar(texto: str, gasto: dict) -> str:
-    # Solo referencias completas con formato conocido, no fragmentos arbitrarios del relato.
-    texto = _REFERENCIA.sub("[ID]", texto)
-    texto = _FOLIO_EN_PROSA.sub(r"\1[ID]", texto)
-    for campo in ("patente", "numero_ot"):
-        referencia = gasto.get(campo)
-        if referencia and not referencia.isdecimal():
-            texto = re.sub(rf"(?<![\w-]){re.escape(referencia)}(?![\w-])", "[ID]", texto, flags=re.IGNORECASE)
-    return ocultar_personales(errores.ocultar_secretos(texto))
+def _referencia_estructurada(campo: str, valor: str) -> bool:
+    patron = _REFERENCIAS_ESTRUCTURADAS.get(campo)
+    return patron is not None and re.fullmatch(patron, valor, re.IGNORECASE) is not None
 
 
 def _mensajes(
     texto: str, glosa: object, tiene_imagen: bool, trae_gasto: bool, gasto_adjunto: dict | None,
 ) -> list:
-    prosa, gasto_json = separar_gasto(texto)
-    if gasto_adjunto is not None and gasto_json is not None and gasto_adjunto != gasto_json:
-        raise ClasificacionInvalida("Hay más de un gasto y no se puede determinar su contexto para clasificar.")
-    gasto = gasto_adjunto if gasto_adjunto is not None else gasto_json
-    estructurado = trae_gasto or gasto is not None
-    if gasto is not None:
-        _validar_gasto(gasto)
-        if glosa is not None and gasto.get("glosa") != glosa:
-            raise ClasificacionInvalida("El turno contiene glosas incompatibles para clasificar.")
-        glosa = gasto.get("glosa")
-    if glosa is not None and (not isinstance(glosa, str) or len(glosa) > LARGO_MAXIMO):
-        raise ClasificacionInvalida("No se pudo evaluar la glosa completa para la clasificación.")
-    gasto = gasto or {}
-    contexto = {c: _enmascarar(gasto[c], gasto) for c in _CAMPOS_CONTEXTO if gasto.get(c)}
-    if sum(len(valor) for valor in contexto.values()) + len(glosa or "") > LARGO_MAXIMO:
-        raise ClasificacionInvalida("No se pudo evaluar el contexto completo del gasto para la clasificación.")
+    prosa, estructuras = separar_gasto(texto)
+    gasto = gasto_adjunto
+    if gasto is None:
+        gasto = next((objeto for objeto in estructuras if isinstance(objeto, dict) and "monto" in objeto), None)
+    if gasto_adjunto is not None:
+        estructuras.insert(0, gasto_adjunto)
+    if glosa is None and gasto is not None and isinstance(gasto.get("glosa"), str):
+        glosa = gasto["glosa"]
+    if glosa is not None and not isinstance(glosa, str):
+        estructuras.append(glosa)
+        glosa = None
+
+    contexto = []
+    referencias = set()
+    largo = len(glosa or "")
+    try:
+        for datos_estructurados in estructuras:
+            if datos_estructurados is gasto and glosa is not None and gasto.get("glosa") == glosa:
+                datos_estructurados = {campo: valor for campo, valor in gasto.items() if campo != "glosa"}
+            for campo, valor in textos_de_datos(datos_estructurados):
+                largo += len(valor)
+                if largo > LARGO_MAXIMO:
+                    raise ProyeccionInsegura("No se pudo evaluar el contexto completo para clasificar.")
+                if _referencia_estructurada(campo, valor):
+                    referencias.add(valor)
+                elif valor.strip() and not _NUMEROS.fullmatch(valor) and not _REFERENCIA.fullmatch(valor):
+                    contexto.append(valor)
+    except RecursionError:
+        raise ProyeccionInsegura("No se pudo evaluar el contexto completo para clasificar.") from None
+    if largo > LARGO_MAXIMO:
+        raise ProyeccionInsegura("No se pudo evaluar el contexto completo para clasificar.")
+
+    def enmascarar(fragmento: str) -> str:
+        fragmento = _REFERENCIA.sub("[ID]", fragmento)
+        fragmento = _FOLIO_EN_PROSA.sub(r"\1[ID]", fragmento)
+        for referencia in sorted(referencias):
+            if not referencia.isdecimal():
+                fragmento = re.sub(rf"(?<![\w-]){re.escape(referencia)}(?![\w-])", "[ID]", fragmento, flags=re.I)
+        return ocultar_personales(errores.ocultar_secretos(fragmento))
+
     datos = {
-        "texto": _enmascarar(prosa, gasto),
-        "glosa": _enmascarar(glosa or "", gasto),
+        "texto": enmascarar(prosa),
+        "glosa": enmascarar(glosa or ""),
         "imagen_adjunta": tiene_imagen,
-        "gasto_estructurado": estructurado,
+        "gasto_estructurado": trae_gasto or gasto is not None,
     }
     if contexto:
-        datos["contexto_gasto"] = contexto
+        datos["contexto_gasto"] = [enmascarar(fragmento) for fragmento in contexto]
     return [SystemMessage(PROMPT_ROUTER), HumanMessage(json.dumps(datos, ensure_ascii=False))]
 
 

@@ -233,6 +233,7 @@ class TurnoValidado:
     canal: str | None
     texto: str
     gasto: dict | None
+    gasto_seleccionado: dict | None
     tiene_gasto_estructurado: bool
     pausado: bool
 
@@ -345,12 +346,15 @@ def _pedido_inequivoco(turno: TurnoValidado) -> bool:
     if not turno.tiene_gasto_estructurado:
         return False
     try:
-        texto, gasto_json = router.separar_gasto(turno.texto)
-    except router.ClasificacionInvalida:
+        texto, estructuras = router.separar_gasto(turno.texto)
+    except router.ProyeccionInsegura:
         return False
-    gasto = turno.gasto if turno.gasto is not None else gasto_json
+    gasto = turno.gasto_seleccionado
+    if estructuras and estructuras != [gasto]:
+        return False
     return (
         bool(gasto) and gasto.get("monto") is not None and not gasto.get("glosa")
+        and not any(valor for campo, valor in gasto.items() if campo not in (*CAMPOS_GASTO, *CAMPOS_SOLO_BOLETA))
         and _PEDIDO_REVISAR_GASTO.fullmatch(_normalizar_consulta(texto)) is not None
     )
 
@@ -713,14 +717,31 @@ def preparar_turno(
     gasto = dict(gasto) if isinstance(gasto, dict) else None
     datos = gasto if gasto is not None else _buscar_json_gasto(texto)
     glosa = datos.get("glosa") if datos else None
-    if detectar_riesgo_autolesion(texto, glosa=glosa):
+    senal = detectar_riesgo_autolesion(texto, glosa=glosa)
+    if not senal:
+        try:
+            _, estructuras = router.separar_gasto(texto)
+        except router.ProyeccionInsegura:
+            estructuras = []
+        if gasto is not None:
+            estructuras.append(gasto)
+        try:
+            for _, fragmento in router.textos_de_datos(estructuras):
+                if fragmento != glosa and detectar_riesgo_autolesion(fragmento):
+                    glosa = fragmento
+                    senal = True
+                    break
+        except RecursionError:
+            # El router cerrará sin proveedor si no puede proyectar toda la estructura.
+            pass
+    if senal:
         return TurnoSeguro(
             _identificador_seguro(thread_id, texto, glosa), _identificador_seguro(id_ejecucion, texto, glosa),
             canal, version_app(), pausado=agente_en_pausa(),
         )
     return TurnoValidado(
         thread_id or str(uuid4()), id_ejecucion or str(uuid4()), canal, texto, gasto,
-        tiene_gasto_estructurado=datos is not None, pausado=agente_en_pausa(),
+        gasto_seleccionado=datos, tiene_gasto_estructurado=datos is not None, pausado=agente_en_pausa(),
     )
 
 
@@ -1230,7 +1251,7 @@ def ejecutar(
                 gasto_adjunto=turno.gasto, antes_de_invocar=comprobar_admision,
             )
             if not isinstance(clasificacion, router.Clasificacion):
-                raise router.ClasificacionInvalida("El router no entregó una clasificación válida.")
+                raise TypeError("El router no entregó una clasificación del servidor.")
             if clasificacion.riesgo != "no_detectado" and time.monotonic() < limite:
                 salida = TurnoSeguro(thread_id, id_ejecucion, canal, version_app()).resultado(pausa=False)
                 guardar(fila({**salida, "modelo_router": clasificacion.modelo}))
@@ -1244,25 +1265,38 @@ def ejecutar(
             if time.monotonic() >= limite:
                 estado = salida_vencida()
             else:
-                invalida = isinstance(error, router.ClasificacionInvalida)
-                fallo_proveedor = isinstance(error, router.RouterSinRespuesta)
-                if invalida:
+                if isinstance(error, router.ProyeccionInsegura):
+                    etapa = "proyeccion"
+                    mensaje = "No se pudo preparar el contenido para clasificar el mensaje."
+                elif isinstance(error, router.ClasificacionInvalida):
+                    etapa = "clasificacion_invalida"
                     mensaje = "No se pudo obtener una clasificación válida del mensaje."
-                elif fallo_proveedor and str(error) == "No hay modelos disponibles para la clasificación.":
-                    mensaje = "No hay modelos disponibles para la clasificación."
+                elif isinstance(error, router.RouterSinRespuesta):
+                    etapa = "router"
+                    mensaje = str(error)
                 else:
-                    mensaje = router.diagnostico_proveedor(error)
+                    etapa = "clasificacion"
+                    mensaje = "No se pudo completar la clasificación del mensaje."
                 guardar(fila({"estado_final": "error"}))
                 raise ErrorDeEjecucion(
-                    mensaje, id_ejecucion, del_modelo=not invalida,
-                    etapa="clasificacion_invalida" if invalida else "router",
-                    modelos=error.modelos if fallo_proveedor or invalida else None,
+                    mensaje, id_ejecucion, del_modelo=etapa == "router", etapa=etapa,
+                    modelos=getattr(error, "modelos", None),
                 ) from None
         else:
             try:
                 comprobar_admision()
-                # Los datos de negocio conservan su propia proyección, incluido el ID del fondo.
-                texto, gasto = ocultar_personales(turno.texto), ocultar_en_datos(turno.gasto)
+                # Solo la prosa y el gasto seleccionado por el extractor histórico entran al grafo.
+                prosa, _ = router.separar_gasto(turno.texto)
+                texto = ocultar_personales(prosa)
+                gasto = turno.gasto_seleccionado
+                if gasto is not None:
+                    gasto = ocultar_en_datos({
+                        campo: gasto[campo] for campo in (*CAMPOS_GASTO, *CAMPOS_SOLO_BOLETA) if campo in gasto
+                    })
+                    if turno.gasto is None and clasificacion.ruta == "revisar_gasto":
+                        # El revisor conserva el contexto documental que ya recibía por texto,
+                        # reconstruido solo con los campos autorizados del gasto seleccionado.
+                        texto = f"{texto}\n{json.dumps(gasto, ensure_ascii=False)}".strip()
                 hilo_memoria = _hilo_de_memoria(thread_id)
                 entrada: EstadoPrincipal = {
                     "id_ejecucion": id_ejecucion, "thread_id": hilo_memoria, "texto": texto,

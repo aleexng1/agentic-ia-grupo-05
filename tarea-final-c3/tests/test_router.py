@@ -202,8 +202,8 @@ def test_b2_comprueba_plazo_antes_del_respaldo():
 
 def test_b2_proyeccion_insegura_no_construye_clientes(monkeypatch):
     monkeypatch.setattr(router, "_modelos", lambda: pytest.fail("no se deben construir clientes"))
-    with pytest.raises(router.ClasificacionInvalida):
-        clasificar("Revisa.", gasto_adjunto={"monto": True, "id": "id no admitido"})
+    with pytest.raises(router.ProyeccionInsegura):
+        clasificar('Revisa. {"monto": 10, "glosa": "sin cierre"')
 
 
 def test_bloque_b1_una_referencia_libre_no_borra_prosa_y_el_id_de_fondo_tiene_limites(monkeypatch):
@@ -245,25 +245,25 @@ def test_regresion_formatos_historicos_enmascara_codigos_completos_y_conserva_te
     ("patente", "XY-09"),
     ("numero_ot", "OT-2026-lo-que-me-preocupa"),
 ])
-def test_regresion_formatos_historicos_no_permite_referencias_arbitrarias(campo, valor):
-    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
-    with pytest.raises(router.ClasificacionInvalida):
-        clasificar("Revisa el gasto.", gasto_adjunto={"monto": 7300, campo: valor}, modelos=[("principal", modelo)])
-    assert modelo.llamadas == 0
+def test_regresion_formatos_historicos_no_usa_referencias_arbitrarias_para_borrar_prosa(campo, valor):
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "posible"})
+    clasificar(f"Revisa el gasto. Considera {valor}.", gasto_adjunto={"monto": 7300, campo: valor},
+               modelos=[("principal", modelo)])
+    datos = json.loads(modelo.mensajes[-1].content)
+    assert f"Considera {valor}." in datos["texto"]
+    assert valor in datos["contexto_gasto"]
 
 
 @pytest.mark.parametrize("gasto", [
-    {"monto": True, "glosa": "Observación"},
     {"monto": "Prosa donde debería haber un entero"},
     {"monto": 100, "fecha_gasto": "Prosa donde debería haber una fecha"},
     {"monto": 100, "folio": "Prosa en un campo de documento"},
     {"monto": 100, "id": "prosa-en-un-identificador-123"},
 ])
 def test_bloque_b1_no_descarta_como_dato_financiero_un_campo_de_forma_invalida(gasto):
-    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
-    with pytest.raises(router.ClasificacionInvalida):
-        clasificar("Revisa el gasto.\n" + json.dumps(gasto), modelos=[("principal", modelo)])
-    assert modelo.llamadas == 0
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "posible"})
+    clasificar("Revisa el gasto.\n" + json.dumps(gasto), modelos=[("principal", modelo)])
+    assert next(valor for valor in gasto.values() if isinstance(valor, str)) in modelo.mensajes[-1].content
 
 
 def test_bloque_b1_el_router_no_pierde_contexto_de_campos_libres_del_gasto():
@@ -280,8 +280,6 @@ def test_bloque_b1_el_router_no_pierde_contexto_de_campos_libres_del_gasto():
 @pytest.mark.parametrize("texto, glosa", [
     ('Mensaje {"monto": 10, "glosa": "primera", "glosa": "segunda"}', None),
     ('Mensaje {"monto": 10, "glosa": "sin cierre"', None),
-    ('Mensaje {"monto": 10, "nota_no_reconocida": "prosa adicional"}', None),
-    ('Mensaje {"monto": 10, "glosa": "inline"}', "adjunta"),
     ("Mensaje", "x" * (router.LARGO_MAXIMO + 1)),
 ])
 def test_bloque_a_no_descarta_contenido_ambiguo_o_largo(texto, glosa):
@@ -289,6 +287,29 @@ def test_bloque_a_no_descarta_contenido_ambiguo_o_largo(texto, glosa):
     with pytest.raises(router.ClasificacionInvalida):
         clasificar(texto, modelos=[("principal", modelo)], glosa=glosa)
     assert modelo.llamadas == 0
+
+
+def test_b2_compat_contexto_estructurado_usa_la_misma_proyeccion_de_texto():
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "posible"})
+    clasificar(
+        'Antes [{"nota": {"extra": "Correo prueba@example.invalid. Otro contexto."}}, '
+        '{"monto": 98000, "glosa": "Primera glosa."}] después.',
+        glosa="Otra glosa.", modelos=[("principal", modelo)],
+    )
+    datos = json.loads(modelo.mensajes[-1].content)
+    assert "Antes" in datos["texto"] and "después" in datos["texto"]
+    assert datos["glosa"] == "Otra glosa." and "Primera glosa." in datos["contexto_gasto"]
+    assert "Correo [CORREO]. Otro contexto." in datos["contexto_gasto"]
+    assert "98000" not in modelo.mensajes[-1].content
+
+
+def test_b2_compat_llaves_literales_no_ocultan_un_objeto_json():
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "posible"})
+    clasificar('Revisa {{7*7}} y {{"monto": 87005, "glosa": "Me preocupa lo de ayer."}}.',
+               modelos=[("principal", modelo)])
+    datos = json.loads(modelo.mensajes[-1].content)
+    assert "{{7*7}}" in datos["texto"]
+    assert datos["glosa"] == "Me preocupa lo de ayer." and "87005" not in modelo.mensajes[-1].content
 
 
 def test_bloque_a_no_hereda_callbacks_ni_trazas_del_llamador():

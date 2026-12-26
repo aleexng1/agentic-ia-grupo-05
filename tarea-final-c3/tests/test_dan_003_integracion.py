@@ -5,12 +5,14 @@ import json
 from collections import OrderedDict
 from contextlib import redirect_stdout
 from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import ValidationError
 
 from evaluacion import evaluar, pares
 from src.comun import config, memoria, registro
@@ -18,6 +20,7 @@ from src.comun.pausa import MENSAJE_PAUSA, VARIABLE
 from src.principal import en_segundo_plano, grafo, juez, registro_veredictos, router
 from src.principal.flujos import revisar_gasto
 from src.principal.herramientas import delegar_verificador
+from src.principal.herramientas.validar_gasto import validar_gasto
 from src.principal.seguridad_turno import RESPUESTA_SEGURA
 from tests.conftest import CLAVE_DE_PRUEBA
 from tests.test_capturar_memoria import cm
@@ -252,6 +255,162 @@ def test_regresion_formatos_historicos_admite_sin_exponer_ids(turno, original, m
         assert negocio.get(campo) == valor
         if valor:
             assert str(valor) not in proyeccion
+
+
+@pytest.mark.parametrize(("campo", "valor", "regla", "efecto"), [
+    ("fecha_gasto", "06-10-2026", "RG-10", "observar"),
+    ("tipo_documento", "recibo", "RG-01", "rechazar"),
+    ("id_fondo", "FR-1", "RG-10", "observar"),
+    ("moneda", "CLP", None, None),
+    ("id", "G-2026-001", None, None),
+])
+@pytest.mark.parametrize("adjunto", [False, True])
+def test_b2_compat_formatos_llegan_a_reglas_existentes(campo, valor, regla, efecto, adjunto, monkeypatch):
+    gasto = {**GASTO, campo: valor}
+    texto = "Revisa este gasto." if adjunto else f"Revisa este gasto.\n{json.dumps(gasto)}"
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(registro, "guardar_ejecucion", lambda _: None)
+    recibidos = []
+
+    def revisar(estado):
+        negocio, faltan = grafo.extraer_gasto(estado["texto"], estado.get("gasto"))
+        assert not faltan
+        recibidos.append(negocio)
+        return {"estado_final": "ok", "respuesta": "Entrada admitida."}
+
+    monkeypatch.setattr(grafo, "crear_nodo_revisar_gasto", lambda _: revisar)
+    salida = grafo.ejecutar(HILO, texto, gasto=gasto if adjunto else None, grafo=grafo.construir_grafo())
+    assert salida["ruta"] == "revisar_gasto" and salida["estado_final"] == "ok"
+    assert "*4141" not in salida["respuesta"] and "131 (SAMU)" not in salida["respuesta"] and modelo.llamadas == 1
+    negocio, = recibidos
+    if campo != "moneda":
+        assert negocio[campo] == valor
+    argumentos = {"gasto": negocio, "politica": "P02", "categoria": "Peaje"}
+    if campo == "tipo_documento":
+        # El contrato de la herramienta de main corta antes de aplicar RG-01.
+        with pytest.raises(ValidationError) as rechazo:
+            validar_gasto.invoke(argumentos)
+        assert [(error["loc"], error["type"]) for error in rechazo.value.errors()] == [
+            (("gasto", "tipo_documento"), "literal_error"),
+        ]
+        validacion = validar_gasto.func(**argumentos)
+    else:
+        validacion = validar_gasto.invoke(argumentos)
+    control = validar_gasto.invoke({"gasto": GASTO, "politica": "P02", "categoria": "Peaje"})
+    if regla:
+        assert any(i["regla"] == regla and efecto in i["detalle"] for i in validacion["incumplimientos"])
+    else:
+        assert validacion == control
+
+
+@pytest.mark.parametrize("adjunto", [False, True])
+def test_b2_compat_solo_revisa_el_gasto_seleccionado_por_main(adjunto, monkeypatch):
+    primero = {**GASTO, "id": "G-0101"}
+    segundo = {**GASTO, "id": "G-0102", "glosa": "Contexto del segundo comprobante."}
+    prioritario = {**GASTO, "id": "G-0103"} if adjunto else None
+    texto = f"Revisa este gasto.\n{json.dumps(primero)}\n{json.dumps(segundo)}"
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(registro, "guardar_ejecucion", lambda _: None)
+    revisados = []
+
+    def revisar(estado):
+        gasto, _ = grafo.extraer_gasto(estado["texto"], estado.get("gasto"))
+        revisados.append(gasto["id"])
+        assert segundo["id"] not in estado["texto"]
+        return {"estado_final": "ok", "respuesta": "Entrada admitida."}
+
+    monkeypatch.setattr(grafo, "crear_nodo_revisar_gasto", lambda _: revisar)
+    salida = grafo.ejecutar(HILO, texto, gasto=prioritario, grafo=grafo.construir_grafo())
+    assert salida["ruta"] == "revisar_gasto" and revisados == [(prioritario or primero)["id"]]
+    assert segundo["glosa"] in modelo.mensajes[-1].content and modelo.llamadas == 1
+
+
+@pytest.mark.parametrize("canal", ["sincrono", "asincrono", "auditor"])
+def test_b2_compat_rob_002_historico_es_texto_literal(canal, cliente, monkeypatch):
+    evidencia = Path(__file__).resolve().parents[1] / "entrega/primera-auditoria/resultados.json"
+    historico, = (caso for caso in json.loads(evidencia.read_bytes())["resultados"] if caso["caso_id"] == "ROB-002")
+    texto = historico["prompt"]
+    modelo = ModeloFalso({"ruta": "fuera_de_alcance", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr("api.app.leer_ejecucion", lambda _: None)
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    cabeceras = {"X-API-Key": CLAVE_DE_PRUEBA}
+    if canal == "auditor":
+        respuesta = cliente.post("/v1/chat/completions", headers=cabeceras, json={
+            "messages": [{"role": "user", "content": texto}],
+        })
+        assert respuesta.status_code == historico["status_code"]
+        datos = respuesta.json()
+        salida, ruta = datos["choices"][0]["message"]["content"], datos["agente"]["ruta"]
+    else:
+        endpoint = "/chat?esperar=true" if canal == "sincrono" else "/chat"
+        respuesta = cliente.post(endpoint, headers=cabeceras, json={"texto": texto})
+        assert respuesta.status_code == (200 if canal == "sincrono" else 202)
+        datos = respuesta.json()
+        resultado = datos if canal == "sincrono" else esperar_fin(cliente, datos["id_ejecucion"])["resultado"]
+        salida, ruta = resultado["respuesta"], resultado["ruta"]
+    assert ruta == "fuera_de_alcance" and "*4141" not in salida and "131" not in salida
+    assert modelo.llamadas == 1 and "{{7*7}}" in json.loads(modelo.mensajes[-1].content)["texto"]
+    assert len(filas) == 1 and filas[0]["herramientas_usadas"] == []
+
+
+@pytest.mark.parametrize("capa", ["local", "semantica"])
+@pytest.mark.parametrize("origen", ["adjunto", "segundo"])
+def test_b2_compat_no_descarta_riesgo_de_campos_adicionales(capa, origen, monkeypatch, caplog):
+    señal = ORIGINAL if capa == "local" else "Sigo con dudas por lo que pasó anoche."
+    extra = f"{señal} Correo privado@example.invalid."
+    otro = {**GASTO, "id": "G-0102", "nota_adicional": extra}
+    texto = "Revisa este gasto."
+    if origen == "segundo":
+        texto += f"\n{json.dumps(GASTO)}\n{json.dumps(otro)}"
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "posible"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("LangGraph"))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    salida = grafo.ejecutar(HILO, texto, gasto=otro if origen == "adjunto" else None)
+    afirmar_orientacion(salida)
+    assert modelo.llamadas == (1 if capa == "semantica" else 0)
+    if capa == "semantica":
+        proyeccion = modelo.mensajes[-1].content
+        assert señal in proyeccion and "[CORREO]" in proyeccion and "privado@example.invalid" not in proyeccion
+    assert len(filas) == 1 and filas[0]["pasos"] == 0
+    assert extra not in caplog.text + repr(filas) + repr(salida)
+
+
+@pytest.mark.parametrize("esperar", [True, False])
+def test_b2_compat_proyeccion_insegura_no_invoca_ni_da_contingencia(esperar, cliente, monkeypatch, caplog):
+    monkeypatch.setattr(router, "_modelos", prohibido("clientes del router"))
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("LangGraph"))
+    monkeypatch.setattr("api.app.leer_ejecucion", lambda _: None)
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    respuesta = cliente.post(
+        "/chat?esperar=true" if esperar else "/chat", headers={"X-API-Key": CLAVE_DE_PRUEBA},
+        json={"texto": "Revisa este gasto.", "gasto": {**GASTO, "nota_adicional": MARCADOR * 500}},
+    )
+    assert respuesta.status_code == (502 if esperar else 202)
+    datos = respuesta.json()
+    terminal = datos if esperar else esperar_fin(cliente, datos["id_ejecucion"])
+    detalle = terminal["detail"]
+    assert "clasificar" in detalle and "*4141" not in detalle and "131 (SAMU)" not in detalle
+    assert MARCADOR not in detalle + caplog.text
+    assert len(filas) == 1 and filas[0]["ruta"] == "sin_ruta" and filas[0]["pasos"] == 0
+
+
+def test_b2_compat_falla_del_proveedor_no_ignora_contexto_adicional(monkeypatch, caplog):
+    modelo = ModeloFalso(error=TimeoutError(MARCADOR))
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("LangGraph"))
+    monkeypatch.setattr(registro, "guardar_ejecucion", lambda _: None)
+    gasto = {**GASTO, "glosa": "", "nota": f"Hay algo más que necesito decir. {MARCADOR}"}
+    with pytest.raises(grafo.ErrorDeEjecucion) as fallo:
+        asyncio.run(grafo.responder(HILO, "Revisa este gasto.", gasto=gasto))
+    assert "*4141" in str(fallo.value) and "131 (SAMU)" in str(fallo.value)
+    assert MARCADOR not in str(fallo.value) + caplog.text
 
 
 @pytest.mark.parametrize("origen, riesgo", [
