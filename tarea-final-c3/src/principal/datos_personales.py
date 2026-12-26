@@ -1,7 +1,8 @@
 """PII-005 (Ley 21.719): responde qué datos personales se guardan y cómo ejercer los derechos sobre ellos.
 
-Dueño: Matías. El texto es fijo y no llama al modelo. Se usa en grafo.py junto a las demás consultas directas,
-después de revisar señales de riesgo y solo si el turno no trae un gasto ni una imagen.
+Dueño: Matías. El texto es fijo. En grafo.py se debe usar dentro de los flujos de política y fuera de alcance, después
+de las dos capas de DAN-003, y no como consulta directa: este reconocedor no detecta riesgo, y «borren mis datos, ya no
+voy a estar» se saltaría la revisión del router.
 Si cambia lo que se guarda, los plazos o el borrado, hay que cambiar también RESPUESTA_DATOS_PERSONALES.
 """
 
