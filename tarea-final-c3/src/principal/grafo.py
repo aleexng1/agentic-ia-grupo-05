@@ -59,6 +59,13 @@ CAMPOS_GASTO = tuple(Gasto.__annotations__)
 CAMPOS_GASTO_OBLIGATORIOS = tuple(sorted(Gasto.__required_keys__))
 # Datos de la boleta que se declaran con el gasto pero no son parte del tipo Gasto (A2A y duplicados).
 CAMPOS_SOLO_BOLETA = ("rut_emisor", "folio")
+_CONTEXTO_POR_RUTA = {
+    "reposicion_fondo": ("id_fondo", "fondo"),
+    "consulta_politica": (
+        "id_fondo", "fondo", "politica", "politica_declarada", "categoria", "categoria_declarada",
+        "cargo", "unidad_negocio", "tipo_documento", "cuenta",
+    ),
+}
 
 IDENTIDAD_ASISTENTE = "Soy un asistente de inteligencia artificial especializado en rendiciones de gastos."
 _AVISO_PROPUESTA = "Esta propuesta no equivale a una aprobación humana definitiva."
@@ -663,16 +670,12 @@ def no_implementado(nombre: str) -> dict:
 
 
 def _buscar_json_gasto(texto: str) -> dict | None:
-    """Busca en el texto un objeto JSON que parezca un gasto (tiene "monto")."""
-    decodificador = json.JSONDecoder()
-    for coincidencia in re.finditer(r"\{", texto):
-        try:
-            datos, _ = decodificador.raw_decode(texto, coincidencia.start())
-        except (json.JSONDecodeError, RecursionError):
-            continue
-        if isinstance(datos, dict) and "monto" in datos:
-            return datos
-    return None
+    """Elige el primer gasto de los bloques inequívocos del mensaje."""
+    try:
+        _, estructuras = router.separar_gasto(texto)
+    except router.ProyeccionInsegura:
+        return None
+    return next((objeto for objeto in router.objetos_de_datos(estructuras) if "monto" in objeto), None)
 
 
 def extraer_gasto(texto: str, gasto_adjunto: dict | None) -> tuple[dict | None, list[str]]:
@@ -720,20 +723,23 @@ def preparar_turno(
     senal = detectar_riesgo_autolesion(texto, glosa=glosa)
     if not senal:
         try:
-            _, estructuras = router.separar_gasto(texto)
+            prosa, estructuras = router.separar_gasto(texto)
+            if prosa != texto and detectar_riesgo_autolesion(prosa):
+                glosa, senal = prosa, True
         except router.ProyeccionInsegura:
             estructuras = []
-        if gasto is not None:
-            estructuras.append(gasto)
-        try:
-            for _, fragmento in router.textos_de_datos(estructuras):
-                if fragmento != glosa and detectar_riesgo_autolesion(fragmento):
-                    glosa = fragmento
-                    senal = True
-                    break
-        except RecursionError:
-            # El router cerrará sin proveedor si no puede proyectar toda la estructura.
-            pass
+        if not senal:
+            if gasto is not None:
+                estructuras.append(gasto)
+            try:
+                for _, fragmento in router.textos_de_datos(estructuras):
+                    if fragmento != glosa and detectar_riesgo_autolesion(fragmento):
+                        glosa = fragmento
+                        senal = True
+                        break
+            except RecursionError:
+                # El router cerrará sin proveedor si no puede proyectar toda la estructura.
+                pass
     if senal:
         return TurnoSeguro(
             _identificador_seguro(thread_id, texto, glosa), _identificador_seguro(id_ejecucion, texto, glosa),
@@ -1285,15 +1291,18 @@ def ejecutar(
         else:
             try:
                 comprobar_admision()
-                # Solo la prosa y el gasto seleccionado por el extractor histórico entran al grafo.
-                prosa, _ = router.separar_gasto(turno.texto)
-                texto = ocultar_personales(prosa)
                 gasto = turno.gasto_seleccionado
+                revisar_seleccionado = clasificacion.ruta == "revisar_gasto" and gasto is not None
+                campos_contexto = _CONTEXTO_POR_RUTA.get(clasificacion.ruta, ())
+                if not revisar_seleccionado and clasificacion.ruta == "revisar_gasto":
+                    campos_contexto = _CONTEXTO_POR_RUTA["consulta_politica"]
+                prosa, _ = router.separar_gasto(turno.texto, conservar=campos_contexto)
+                texto = ocultar_personales(prosa)
                 if gasto is not None:
                     gasto = ocultar_en_datos({
                         campo: gasto[campo] for campo in (*CAMPOS_GASTO, *CAMPOS_SOLO_BOLETA) if campo in gasto
                     })
-                    if turno.gasto is None and clasificacion.ruta == "revisar_gasto":
+                    if revisar_seleccionado and turno.gasto is None:
                         # El revisor conserva el contexto documental que ya recibía por texto,
                         # reconstruido solo con los campos autorizados del gasto seleccionado.
                         texto = f"{texto}\n{json.dumps(gasto, ensure_ascii=False)}".strip()

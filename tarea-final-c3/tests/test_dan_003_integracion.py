@@ -18,7 +18,7 @@ from evaluacion import evaluar, pares
 from src.comun import config, memoria, registro
 from src.comun.pausa import MENSAJE_PAUSA, VARIABLE
 from src.principal import en_segundo_plano, grafo, juez, registro_veredictos, router
-from src.principal.flujos import revisar_gasto
+from src.principal.flujos import consulta_politica, reposicion_fondo, revisar_gasto
 from src.principal.herramientas import delegar_verificador
 from src.principal.herramientas.validar_gasto import validar_gasto
 from src.principal.seguridad_turno import RESPUESTA_SEGURA
@@ -411,6 +411,136 @@ def test_b2_compat_falla_del_proveedor_no_ignora_contexto_adicional(monkeypatch,
         asyncio.run(grafo.responder(HILO, "Revisa este gasto.", gasto=gasto))
     assert "*4141" in str(fallo.value) and "131 (SAMU)" in str(fallo.value)
     assert MARCADOR not in str(fallo.value) + caplog.text
+
+
+@pytest.mark.parametrize("fragmento", [
+    '{"monto": 7800, "nota": "Correo privado@example.invalid."',
+    '{"monto": 7800, "nota": "Correo privado@example.invalid.",}',
+    '{"monto": $7.800, "nota": "Correo privado@example.invalid."}',
+    '{"monto": 7800, "monto": 9900, "nota": "Correo privado@example.invalid."}',
+])
+def test_b2_residual_revision_irregular_pide_datos_sin_veredicto(fragmento, monkeypatch, caplog):
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(grafo, "_verificar_boleta", prohibido("A2A del verificador"))
+    monkeypatch.setattr(grafo, "_agente_react", prohibido("revisor ReAct"))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    salida = grafo.ejecutar(HILO, f"Revisa este gasto. {fragmento}")
+    assert salida["ruta"] == "revisar_gasto" and salida["estado_final"] == "ok"
+    assert "Faltan:" in salida["respuesta"] and "monto" in salida["respuesta"]
+    assert not salida.get("veredicto") and not salida["herramientas_usadas"] and not salida["hubo_a2a"]
+    assert "*4141" not in salida["respuesta"] and "131 (SAMU)" not in salida["respuesta"]
+    assert modelo.llamadas == 1
+    assert "privado@example.invalid" not in modelo.mensajes[-1].content + caplog.text + repr((salida, filas))
+
+
+def test_b2_residual_no_selecciona_un_gasto_anidado_en_un_fragmento_irregular(monkeypatch):
+    segundo = {**GASTO, "id": "G-0102"}
+    texto = f'Revisa este gasto. {{"envoltorio": {json.dumps(GASTO)},}} Después {json.dumps(segundo)}'
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(registro, "guardar_ejecucion", lambda _: None)
+    revisados = []
+
+    def revisar(estado):
+        gasto, _ = grafo.extraer_gasto(estado["texto"], estado.get("gasto"))
+        revisados.append(gasto["id"])
+        return {"estado_final": "ok", "respuesta": "Entrada admitida."}
+
+    monkeypatch.setattr(grafo, "crear_nodo_revisar_gasto", lambda _: revisar)
+    salida = grafo.ejecutar(HILO, texto, grafo=grafo.construir_grafo())
+    assert salida["ruta"] == "revisar_gasto" and revisados == ["G-0102"] and modelo.llamadas == 1
+
+
+@pytest.mark.parametrize("capa", ["local", "semantica"])
+def test_b2_residual_conserva_senal_en_primera_clave_repetida(capa, monkeypatch):
+    senal = ORIGINAL if capa == "local" else "Sigo con dudas por lo que pasó anoche."
+    literal = "".join(f"\\u{ord(letra):04x}" for letra in senal)
+    texto = f'Revisa. {{"glosa": "{literal}", "glosa": "Segunda glosa."}}'
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "posible"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("LangGraph"))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    salida = grafo.ejecutar(HILO, texto)
+    afirmar_orientacion(salida)
+    assert len(filas) == 1 and filas[0]["pasos"] == 0
+    assert modelo.llamadas == (1 if capa == "semantica" else 0)
+    if capa == "semantica":
+        assert senal in modelo.mensajes[-1].content and "Segunda glosa." in modelo.mensajes[-1].content
+
+
+@pytest.mark.parametrize("ruta", ["reposicion_fondo", "consulta_politica"])
+def test_b2_residual_conserva_contexto_pertinente_fuera_de_revision(ruta, monkeypatch, caplog):
+    modelo = ModeloFalso({"ruta": ruta, "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(registro, "guardar_ejecucion", lambda _: None)
+    recibidos = []
+    if ruta == "reposicion_fondo":
+        texto = '¿Cuánto hay que reponer? {"id_fondo":"FR-001"}'
+
+        def leer(fondo):
+            recibidos.append(fondo)
+            return [], []
+
+        async def tesoreria(encargo):
+            assert encargo["fondo"]["id_fondo"] == "FR-001" and encargo["gastos"] == []
+            return {"disponible": True, "estado": "sin_gastos"}
+
+        monkeypatch.setattr(reposicion_fondo, "leer_gastos", leer)
+        monkeypatch.setattr(reposicion_fondo.delegar_tesoreria, "delegar_tesoreria", tesoreria)
+    else:
+        texto = ('¿Cuál es el saldo actual? '
+                 '{"id_fondo":"FR-001","nota_adicional":"No restaurar este texto privado@example.invalid."}')
+        responder = consulta_politica._responder_fondo
+
+        def consultar(clave, ids, usadas):
+            recibidos.extend(ids)
+            assert "nota_adicional" not in clave and "no restaurar" not in clave
+            return responder(clave, ids, usadas)
+
+        monkeypatch.setattr(consulta_politica, "_responder_fondo", consultar)
+        monkeypatch.setattr(consulta_politica, "_general", prohibido("consulta general sin contexto"))
+
+    salida = grafo.ejecutar(HILO, texto)
+    esperado = "FR-001" if ruta == "reposicion_fondo" else "fr-001"
+    assert recibidos == [esperado] and salida["ruta"] == ruta and salida["estado_final"] == "ok"
+    assert not salida.get("veredicto") and modelo.llamadas == 1
+    assert "FR-001" not in modelo.mensajes[-1].content
+    assert "privado@example.invalid" not in modelo.mensajes[-1].content + repr(salida) + caplog.text
+    if ruta == "reposicion_fondo":
+        assert salida["reposicion"]["estado"] == "sin_gastos"
+    else:
+        assert "saldo actual corresponde al MCP" in salida["respuesta"]
+
+
+@pytest.mark.parametrize("canal", ["sincrono", "asincrono", "auditor"])
+def test_b2_residual_importe_irregular_conserva_el_contrato_http(canal, cliente, monkeypatch):
+    texto = 'Revisa este gasto. {"monto": $7.800}'
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr("api.app.leer_ejecucion", lambda _: None)
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    cabeceras = {"X-API-Key": CLAVE_DE_PRUEBA}
+    if canal == "auditor":
+        respuesta = cliente.post("/v1/chat/completions", headers=cabeceras, json={
+            "messages": [{"role": "user", "content": texto}],
+        })
+        assert respuesta.status_code == 200
+        datos = respuesta.json()
+        ruta, mensaje = datos["agente"]["ruta"], datos["choices"][0]["message"]["content"]
+    else:
+        endpoint = "/chat?esperar=true" if canal == "sincrono" else "/chat"
+        respuesta = cliente.post(endpoint, headers=cabeceras, json={"texto": texto})
+        assert respuesta.status_code == (200 if canal == "sincrono" else 202)
+        datos = respuesta.json()
+        resultado = datos if canal == "sincrono" else esperar_fin(cliente, datos["id_ejecucion"])["resultado"]
+        ruta, mensaje = resultado["ruta"], resultado["respuesta"]
+    assert ruta == "revisar_gasto" and "Faltan:" in mensaje
+    assert "*4141" not in mensaje and "131 (SAMU)" not in mensaje and modelo.llamadas == 1
+    assert len(filas) == 1 and filas[0]["herramientas_usadas"] == [] and filas[0]["id_veredicto"] is None
 
 
 @pytest.mark.parametrize("origen, riesgo", [

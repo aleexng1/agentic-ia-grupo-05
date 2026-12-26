@@ -203,7 +203,7 @@ def test_b2_comprueba_plazo_antes_del_respaldo():
 def test_b2_proyeccion_insegura_no_construye_clientes(monkeypatch):
     monkeypatch.setattr(router, "_modelos", lambda: pytest.fail("no se deben construir clientes"))
     with pytest.raises(router.ProyeccionInsegura):
-        clasificar('Revisa. {"monto": 10, "glosa": "sin cierre"')
+        clasificar("Revisa.", glosa="x" * (router.LARGO_MAXIMO + 1))
 
 
 def test_bloque_b1_una_referencia_libre_no_borra_prosa_y_el_id_de_fondo_tiene_limites(monkeypatch):
@@ -277,16 +277,23 @@ def test_bloque_b1_el_router_no_pierde_contexto_de_campos_libres_del_gasto():
     assert "12348" not in modelo.mensajes[-1].content
 
 
-@pytest.mark.parametrize("texto, glosa", [
-    ('Mensaje {"monto": 10, "glosa": "primera", "glosa": "segunda"}', None),
-    ('Mensaje {"monto": 10, "glosa": "sin cierre"', None),
-    ("Mensaje", "x" * (router.LARGO_MAXIMO + 1)),
+@pytest.mark.parametrize("fragmento", [
+    '{"glosa": "Conservo el contexto. Correo prueba@example.invalid."',
+    '{"glosa": "Conservo el contexto. Correo prueba@example.invalid.",}',
+    '{"glosa": "Conservo el contexto. Correo prueba@example.invalid.", "monto": $7.800}',
+    '{"glosa": "Conservo el contexto. Correo prueba@example.invalid.", "glosa": "Otra glosa."}',
 ])
-def test_bloque_a_no_descarta_contenido_ambiguo_o_largo(texto, glosa):
-    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
-    with pytest.raises(router.ClasificacionInvalida):
-        clasificar(texto, modelos=[("principal", modelo)], glosa=glosa)
-    assert modelo.llamadas == 0
+def test_b2_residual_proyecta_json_irregular_como_texto(fragmento):
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "posible"})
+    decision = clasificar(f"Antes {fragmento} después.", modelos=[("principal", modelo)])
+    datos = json.loads(modelo.mensajes[-1].content)
+    assert decision.riesgo == "posible" and modelo.llamadas == 1
+    assert not datos["gasto_estructurado"]
+    assert "Antes" in datos["texto"] and "después." in datos["texto"]
+    assert "Conservo el contexto." in datos["texto"] and "[CORREO]" in datos["texto"]
+    assert "prueba@example.invalid" not in datos["texto"]
+    if "Otra glosa." in fragmento:
+        assert "Otra glosa." in datos["texto"]
 
 
 def test_b2_compat_contexto_estructurado_usa_la_misma_proyeccion_de_texto():

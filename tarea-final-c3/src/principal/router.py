@@ -57,6 +57,8 @@ _REFERENCIAS_ESTRUCTURADAS = {
 _NUMEROS = re.compile(r"[\d\s.,/+$€%-]+")
 _LLAVE_LITERAL = re.compile(r"\{\{[^{}]*\}\}")
 _INICIO_JSON = re.compile(r'\{\s*"|\[\s*["{\[\d-]|\[\s*(?:true|false|null)\b')
+_TOKEN_JSON = re.compile(r'"(?:[^"\\]|\\[\s\S])*(?:"|\\?\Z)|[{}\[\]]')
+_DELIMITADORES_JSON = str.maketrans("{}[]", "    ")
 _EN_CLASIFICACION = ContextVar("en_clasificacion_de_riesgo", default=False)
 
 
@@ -220,8 +222,34 @@ def _sin_duplicados(pares: list[tuple]) -> dict:
     return datos
 
 
-def separar_gasto(texto: str) -> tuple[str, list[dict | list]]:
-    """Separa los bloques de datos de la prosa; no selecciona ni valida una rendición."""
+def _fragmento_irregular(texto: str, inicio: int) -> tuple[str, int]:
+    """Lee hasta el cierre del bloque o el fin del texto sin recuperar objetos internos."""
+    partes = []
+    cierres = []
+    desde = inicio
+    for coincidencia in _TOKEN_JSON.finditer(texto, inicio):
+        partes.append(texto[desde:coincidencia.start()])
+        desde = coincidencia.end()
+        token = coincidencia[0]
+        if token.startswith('"'):
+            try:
+                partes.append(json.loads(token))
+            except json.JSONDecodeError:
+                partes.append(token)
+        else:
+            partes.append(" ")
+            if token in "{[":
+                cierres.append("}" if token == "{" else "]")
+            elif token == cierres[-1]:
+                cierres.pop()
+            if not cierres:
+                return "".join(partes).translate(_DELIMITADORES_JSON), desde
+    partes.append(texto[desde:])
+    return "".join(partes).translate(_DELIMITADORES_JSON), len(texto)
+
+
+def separar_gasto(texto: str, *, conservar: tuple[str, ...] = ()) -> tuple[str, list[dict | list]]:
+    """Distingue datos válidos de prosa; conserva los campos pertinentes si la ruta los necesita."""
     decodificador = json.JSONDecoder(object_pairs_hook=_sin_duplicados)
     estructuras = []
     partes = []
@@ -237,17 +265,35 @@ def separar_gasto(texto: str) -> tuple[str, list[dict | list]]:
             continue
         try:
             datos, fin = decodificador.raw_decode(texto, inicio)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, ClasificacionInvalida):
             if _INICIO_JSON.match(texto, inicio):
-                raise ProyeccionInsegura("El JSON no se pudo separar para clasificar.") from None
+                fragmento, fin = _fragmento_irregular(texto, inicio)
+                partes.extend((texto[desde:inicio], fragmento))
+                desde = fin
             continue
-        except (ClasificacionInvalida, RecursionError, ValueError):
+        except (RecursionError, ValueError):
             raise ProyeccionInsegura("El JSON no se pudo separar para clasificar.") from None
         partes.append(texto[desde:inicio])
+        if conservar and isinstance(datos, dict):
+            contexto = {campo: datos[campo] for campo in conservar if isinstance(datos.get(campo), str)}
+            if contexto:
+                partes.append(json.dumps(contexto, ensure_ascii=False, separators=(",", ":")))
         estructuras.append(datos)
         desde = fin
     partes.append(texto[desde:])
     return "\n".join(partes).strip(), estructuras
+
+
+def objetos_de_datos(estructuras: list) -> Iterator[dict]:
+    """Devuelve los objetos de datos en orden de aparición, sin explorar cadenas de texto."""
+    pendientes = estructuras[::-1]
+    while pendientes:
+        datos = pendientes.pop()
+        if isinstance(datos, dict):
+            yield datos
+            pendientes.extend(reversed(datos.values()))
+        elif isinstance(datos, list):
+            pendientes.extend(reversed(datos))
 
 
 def textos_de_datos(datos: object, campo: str = "") -> Iterator[tuple[str, str]]:
@@ -275,7 +321,7 @@ def _mensajes(
     prosa, estructuras = separar_gasto(texto)
     gasto = gasto_adjunto
     if gasto is None:
-        gasto = next((objeto for objeto in estructuras if isinstance(objeto, dict) and "monto" in objeto), None)
+        gasto = next((objeto for objeto in objetos_de_datos(estructuras) if "monto" in objeto), None)
     if gasto_adjunto is not None:
         estructuras.insert(0, gasto_adjunto)
     if glosa is None and gasto is not None and isinstance(gasto.get("glosa"), str):
