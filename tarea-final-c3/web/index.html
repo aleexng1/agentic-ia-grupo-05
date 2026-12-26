@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#112c43">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Y7eVx5hDTc9fszaoZXj5+r34FjNhdf6NZafuq6UJkA0='; style-src 'sha256-WHNi7fao1yJiocnKRLlgXIl40rhr8v62xQBfpsrmiQQ='; connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-L9ca1z4MmZG9BKjFzwUM/8J++18TNU42c4hc9/HvVc0='; style-src 'sha256-WHNi7fao1yJiocnKRLlgXIl40rhr8v62xQBfpsrmiQQ='; connect-src 'self'; img-src blob:; base-uri 'none'; form-action 'none'">
   <title>Rendiciones IA · Comercial Los Alerces SpA</title>
   <style>
     :root {
@@ -567,6 +567,16 @@
       return `/registro/${encodeURIComponent(id)}`;
     }
 
+    const ORIENTACION_SEGURA = "Siento que estés pasando por esto. Si hay peligro inmediato o alguien ya se hizo daño, "
+      + "llama ahora al 131 (SAMU) o acude a urgencias. "
+      + "Si puedes, avisa a una persona de confianza y pídele que te acompañe. "
+      + "En Chile puedes llamar desde un celular al *4141, la línea gratuita y confidencial "
+      + "de prevención del suicidio, disponible las 24 horas.";
+
+    function esOrientacion(texto) {
+      return typeof texto === "string" && texto.length <= 4096 && texto.trim().replace(/\s+/g, " ") === ORIENTACION_SEGURA;
+    }
+
     function detalleSeguro(detalle, reflejos = []) {
       // La API documenta texto de una línea. No reproducir cuerpos o diagnósticos sensibles.
       if (typeof detalle !== "string" || !detalle.trim()) return "";
@@ -610,8 +620,10 @@
 
     function chatValido(datos, hilo) {
       if (!objeto(datos) || datos.thread_id !== hilo || !idValido(datos.id_ejecucion)
-          || !claveEn(RUTAS, datos.ruta) || !claveEn(ESTADOS, datos.estado_final)
+          || !claveEn(ESTADOS, datos.estado_final)
           || typeof datos.respuesta !== "string" || !datos.respuesta.trim()) return false;
+      if (!claveEn(RUTAS, datos.ruta)
+          && !(datos.ruta === "sin_ruta" && datos.estado_final === "error" && esOrientacion(datos.respuesta))) return false;
       if (!Object.hasOwn(datos, "veredicto")) return true;
       const v = datos.veredicto;
       return datos.ruta === "revisar_gasto" && objeto(v) && claveEn(DECISIONES, v.decision)
@@ -653,8 +665,10 @@
     }
 
     function mostrarRespuesta(datos, texto = datos.respuesta, completa = true) {
-      const mensaje = agregarMensaje(texto, "asistente", "Rendiciones IA", completa);
-      mensaje.append(nodo("span", `${RUTAS_REGISTRO[datos.ruta] || "Ruta no disponible"} · ${ESTADOS[datos.estado_final]}`, `etiqueta ${datos.estado_final}`));
+      const orientacion = esOrientacion(texto);
+      const mensaje = agregarMensaje(texto, "asistente", "Rendiciones IA", completa && !orientacion);
+      if (orientacion) mensaje.append(nodo("span", "Orientación", "etiqueta"));
+      else mensaje.append(nodo("span", `${RUTAS_REGISTRO[datos.ruta] || "Ruta no disponible"} · ${ESTADOS[datos.estado_final]}`, `etiqueta ${datos.estado_final}`));
       if (datos.veredicto) {
         const v = datos.veredicto;
         const tarjeta = nodo("section", "", "veredicto");
@@ -787,7 +801,8 @@
         quitarImagen();
       }
       accesoEstado("verificado", "Acceso verificado");
-      estadoConsulta.textContent = `${completa ? "Respuesta recibida" : "Ejecución terminada"} · Estado final: ${datos.estado_final}.`;
+      estadoConsulta.textContent = esOrientacion(texto) ? "Orientación recibida."
+        : `${completa ? "Respuesta recibida" : "Ejecución terminada"} · Estado final: ${datos.estado_final}.`;
       if (document.activeElement === document.body) pregunta.focus();
     }
 
@@ -811,12 +826,12 @@
               || (Object.hasOwn(datos, "ruta") && datos.ruta !== resultado.ruta)) {
             throw new ErrorCliente("Respuesta inválida: el resultado no coincide con la ejecución aceptada.");
           }
-          const texto = resultado.estado_final === "error"
+          const texto = resultado.estado_final === "error" && !esOrientacion(resultado.respuesta)
             ? detalleSeguro(datos.detail, reflejos) || detalleSeguro(resultado.respuesta, reflejos) || "El servidor informó un error."
             : resultado.respuesta;
           mostrarTerminal(solicitud, resultado, texto);
         } else {
-          const texto = (datos.estado === "error" && detalleSeguro(datos.detail, reflejos))
+          const texto = (datos.estado === "error" && (esOrientacion(datos.detail) ? datos.detail : detalleSeguro(datos.detail, reflejos)))
             || "El resultado completo no está disponible. Se muestra el estado informado por el registro; no reenvíes el gasto para consultarlo.";
           const ruta = claveEn(RUTAS_REGISTRO, datos.ruta) ? datos.ruta : null;
           mostrarTerminal(solicitud, { id_ejecucion: id, thread_id: hilo, ruta, estado_final: datos.estado }, texto, false);

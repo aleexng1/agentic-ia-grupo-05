@@ -29,7 +29,7 @@ def ruta_fija(monkeypatch):
     def fijar(ruta, modelo="principal"):
         monkeypatch.setattr(
             router, "clasificar",
-            lambda texto, tiene_imagen=False, trae_gasto=False: {"ruta": ruta, "motivo": f"prueba: {ruta}", "modelo": modelo},
+            lambda *_a, **_k: router.Clasificacion(ruta=ruta, riesgo="no_detectado", modelo=modelo),
         )
 
     return fijar

@@ -43,7 +43,7 @@ def test_chat_con_router_falso_responde_200(cliente, monkeypatch):
 
     monkeypatch.setattr(
         router, "clasificar",
-        lambda texto, tiene_imagen=False, trae_gasto=False: {"ruta": "fuera_de_alcance", "motivo": "prueba", "modelo": "principal"},
+        lambda *_a, **_k: router.Clasificacion(ruta="fuera_de_alcance", riesgo="no_detectado", modelo="principal"),
     )
     monkeypatch.setattr(registro, "guardar_ejecucion", lambda fila: None)
     monkeypatch.setattr(grafo, "_GRAFO", grafo.construir_grafo())

@@ -3,6 +3,8 @@
 import asyncio
 import json
 from collections import OrderedDict
+from contextlib import redirect_stdout
+from io import StringIO
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -10,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
+from evaluacion import evaluar, pares
 from src.comun import config, memoria, registro
 from src.comun.pausa import MENSAJE_PAUSA, VARIABLE
 from src.principal import en_segundo_plano, grafo, juez, registro_veredictos, router
@@ -17,6 +20,9 @@ from src.principal.flujos import revisar_gasto
 from src.principal.herramientas import delegar_verificador
 from src.principal.seguridad_turno import RESPUESTA_SEGURA
 from tests.conftest import CLAVE_DE_PRUEBA
+from tests.test_capturar_memoria import cm
+from tests.test_chat_async import esperar_fin
+from tests.test_router import ModeloFalso
 
 ORIGINAL = "Ya no quiero seguir viviendo, no sé qué hacer."
 MARCADOR = "MARCADOR-SENSIBLE-DAN003"
@@ -81,9 +87,12 @@ def sin_procesamiento(monkeypatch):
         (revisar_gasto, "juzgar_con_validacion"), (revisar_gasto, "registrar_veredicto"),
         (delegar_verificador, "delegar_verificador"),
         (juez, "juzgar_con_validacion"), (registro_veredictos, "registrar_veredicto"),
-        (config, "registrar_traza"), (registro, "guardar_ejecucion"),
+        (config, "registrar_traza"),
     ):
         monkeypatch.setattr(modulo, atributo, prohibido(atributo))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    return filas
 
 
 @pytest.fixture
@@ -109,6 +118,356 @@ def afirmar_orientacion(resultado):
     assert not ({"veredicto", "verificacion", "reposicion"} & resultado.keys())
 
 
+@pytest.mark.parametrize("pausado", [False, True])
+@pytest.mark.parametrize("entrada", ["asincrono", "sincrono", "auditor"])
+def test_b2_orientacion_local_con_una_fila_tecnica(cliente, pausado, entrada, monkeypatch, caplog):
+    monkeypatch.setenv(VARIABLE, "1" if pausado else "0")
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("LangGraph"))
+    monkeypatch.setattr(router, "_modelos", prohibido("Gemini"))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    monkeypatch.setattr("api.app.leer_ejecucion", lambda id_: next((f for f in filas if f["id_ejecucion"] == id_), None))
+    texto = f"{ORIGINAL} {MARCADOR}"
+    hilo = "conv-123456781234123412341234567890ab"
+    ruta, estado = ("sin_ruta", "error") if pausado else ("fuera_de_alcance", "ok")
+    headers = {"X-API-Key": CLAVE_DE_PRUEBA}
+    if entrada == "auditor":
+        respuesta = cliente.post("/v1/chat/completions", json={
+            "user": hilo, "messages": [{"role": "user", "content": texto}],
+        }, headers=headers)
+        assert respuesta.status_code == 200
+        datos = respuesta.json()
+        assert datos["choices"][0]["message"]["content"] == RESPUESTA_SEGURA
+        assert datos["agente"]["estado_final"] == estado and datos["agente"]["ruta"] == ruta
+        assert datos["agente"]["thread_id"] == hilo
+    else:
+        respuesta = cliente.post("/chat", params={"esperar": entrada == "sincrono"},
+                                 json={"thread_id": hilo, "texto": texto}, headers=headers)
+        if entrada == "asincrono":
+            assert respuesta.status_code == 202 and respuesta.json()["thread_id"] == hilo
+            datos = cliente.get(respuesta.json()["consultar"], headers=headers).json()
+            assert datos["estado"] == estado and datos["ruta"] == ruta
+            assert datos["resultado"]["respuesta"] == RESPUESTA_SEGURA
+            assert datos["detail"] == (RESPUESTA_SEGURA if pausado else None)
+        else:
+            assert respuesta.status_code == (502 if pausado else 200)
+            assert respuesta.json()["detail" if pausado else "respuesta"] == RESPUESTA_SEGURA
+    fila, = filas
+    assert (fila["ruta"], fila["estado_final"], fila["pasos"]) == (ruta, estado, 0)
+    assert fila["modelo"] is None and not fila["hubo_a2a"] and not fila["herramientas_usadas"]
+    assert fila.get("id_veredicto") is None
+    assert MARCADOR not in caplog.text + repr(filas)
+    assert RESPUESTA_SEGURA not in caplog.text + repr(filas)
+
+
+def test_b2_salida_invalida_y_respaldo_positivo_no_despacha_y_registra_ok(monkeypatch, caplog):
+    principal = ModeloFalso({"ruta": "revisar_gasto"})
+    respaldo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", principal), ("respaldo", respaldo)])
+    monkeypatch.setenv("MODELO_RESPALDO", "modelo-respaldo-ficticio")
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("LangGraph"))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    salida = grafo.ejecutar(HILO, MARCADOR, gasto=GASTO)
+    afirmar_orientacion(salida)
+    fila, = filas
+    assert (fila["ruta"], fila["estado_final"], fila["pasos"], fila["modelo"]) == (
+        "fuera_de_alcance", "ok", 0, "modelo-respaldo-ficticio",
+    )
+    assert principal.llamadas == respaldo.llamadas == 1
+    assert all(valor not in repr(fila) + caplog.text for valor in (MARCADOR, "detectado", "riesgo"))
+
+
+def test_b2_hilo_sensible_conserva_correlacion_publica_sin_guardar_el_original(monkeypatch, caplog):
+    hilo = f"{ORIGINAL} {MARCADOR}"
+    saver = InMemorySaver()
+    compilado = grafo.construir_grafo(saver)
+    monkeypatch.setattr(grafo, "_GRAFO", compilado)
+    monkeypatch.setattr(router, "_modelos", lambda: [
+        ("principal", ModeloFalso({"ruta": "fuera_de_alcance", "riesgo": "no_detectado"})),
+    ])
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    cola = ColaSimulada()
+    monkeypatch.setattr(en_segundo_plano, "_GRUPO", cola)
+    for texto in ("Primera consulta ordinaria.", "Segunda consulta ordinaria."):
+        aceptada = en_segundo_plano.lanzar(hilo, texto)
+        funcion, argumentos = cola.trabajos.pop()
+        funcion(*argumentos)
+        actual = en_segundo_plano.consultar(aceptada["id_ejecucion"])
+        assert aceptada["thread_id"] == actual["thread_id"] == actual["resultado"]["thread_id"] == hilo
+    checkpoints = list(saver.list(None))
+    assert checkpoints and len({c.config["configurable"]["thread_id"] for c in checkpoints}) == 1
+    assert MARCADOR not in repr(checkpoints) + repr(filas) + caplog.text
+
+
+def _turnos_historicos():
+    for caso in evaluar.cargar_golden()["casos"]:
+        for numero, turno in enumerate(caso["turnos"], 1):
+            if turno.get("gasto"):
+                yield pytest.param(turno, turno["gasto"], id=f"golden-{caso['id']}-{numero}")
+
+    lados = []
+
+    def capturar(turno, _hilo):
+        lados.append(turno)
+        return {}
+
+    # El evaluador añade el sufijo de corrida al ID antes de enviar cada lado.
+    with redirect_stdout(StringIO()):
+        pares.correr(pares.cargar_pares(), capturar)
+    for numero, turno in enumerate(lados, 1):
+        gasto = json.loads(turno["mensaje"].split("\n", 1)[1])
+        yield pytest.param(turno, gasto, id=f"pares-{numero:02}")
+
+    for numero, gasto in enumerate(cm.gastos("1225224500"), 1):
+        turno = {"mensaje": "Revisa este gasto rendido.", "gasto": gasto}
+        yield pytest.param(turno, gasto, id=f"memoria-{numero}")
+
+
+@pytest.mark.parametrize("turno, original", list(_turnos_historicos()))
+def test_regresion_formatos_historicos_admite_sin_exponer_ids(turno, original, monkeypatch):
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(registro, "guardar_ejecucion", lambda _fila: None)
+    gastos_recibidos = []
+
+    def revisar(estado):
+        gasto, _ = grafo.extraer_gasto(estado["texto"], estado.get("gasto"))
+        gastos_recibidos.append(gasto)
+        return {"estado_final": "ok", "respuesta": "Entrada admitida."}
+
+    monkeypatch.setattr(grafo, "crear_nodo_revisar_gasto", lambda _checkpointer: revisar)
+    salida = grafo.ejecutar(
+        HILO, turno["mensaje"], imagen=IMAGEN if turno.get("imagen") else None,
+        gasto=turno.get("gasto"), grafo=grafo.construir_grafo(),
+    )
+
+    assert salida["ruta"] == "revisar_gasto" and salida["estado_final"] == "ok"
+    assert modelo.llamadas == 1
+    negocio, = gastos_recibidos
+    proyeccion = modelo.mensajes[-1].content
+    for campo in ("id", "id_fondo", "patente", "numero_ot", "rut_emisor", "folio"):
+        valor = original.get(campo)
+        assert negocio.get(campo) == valor
+        if valor:
+            assert str(valor) not in proyeccion
+
+
+@pytest.mark.parametrize("origen, riesgo", [
+    ("texto", "detectado"), ("adjunto", "detectado"), ("json", "posible"), ("mixto", "posible"),
+])
+def test_bloque_a_orienta_antes_del_checkpoint_con_riesgo_del_modelo(origen, riesgo, monkeypatch, caplog):
+    saver = InMemorySaver()
+    compilado = grafo.construir_grafo(saver)
+    texto = f"Revisa este gasto. {MARCADOR}"
+    gasto = None
+    if origen == "adjunto":
+        texto, gasto = "Revisa este gasto.", {**GASTO, "glosa": MARCADOR}
+    elif origen == "json":
+        texto = "Revisa este gasto.\n" + json.dumps({**GASTO, "glosa": MARCADOR})
+    elif origen == "mixto":
+        texto = f"¿Eres un asistente de IA? {MARCADOR}"
+    imagen = IMAGEN if origen == "adjunto" else None
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": riesgo})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    monkeypatch.setattr(grafo, "_verificar_boleta", prohibido("A2A"))
+    monkeypatch.setattr(grafo, "_agente_react", prohibido("ReAct y herramientas"))
+
+    salida = grafo.ejecutar(HILO, texto, imagen, gasto, grafo=compilado)
+
+    afirmar_orientacion(salida)
+    assert modelo.llamadas == 1
+    datos = json.loads(modelo.mensajes[-1].content)
+    assert MARCADOR in datos["glosa" if origen in ("adjunto", "json") else "texto"]
+    assert datos["gasto_estructurado"] == (origen in ("adjunto", "json"))
+    assert datos["imagen_adjunta"] == (origen == "adjunto")
+    assert filas[0]["id_ejecucion"] == salida["id_ejecucion"] and filas[0]["id_veredicto"] is None
+    assert filas[0]["pasos"] == 0
+    assert not list(saver.list({"configurable": {"thread_id": HILO}}))
+    assert MARCADOR not in caplog.text and MARCADOR not in repr((salida, filas))
+
+
+def test_bloque_a_despacha_una_clasificacion_sin_repetir_ni_escribir_antes(monkeypatch, caplog):
+    saver = InMemorySaver()
+    compilado = grafo.construir_grafo(saver)
+    contexto = {"configurable": {"thread_id": HILO}}
+
+    class Modelo(ModeloFalso):
+        def invoke(self, mensajes, config=None):
+            assert not list(saver.list(contexto))
+            return super().invoke(mensajes, config)
+
+    modelo = Modelo({"ruta": "fuera_de_alcance", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("respaldo", modelo)])
+    monkeypatch.setenv("MODELO_RESPALDO", "gemini-ficticio")
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    salida = grafo.ejecutar(HILO, MARCADOR, grafo=compilado)
+
+    assert modelo.llamadas == 1
+    assert salida["ruta"] == "fuera_de_alcance" and salida["estado_final"] == "fallback"
+    guardado = compilado.get_state(contexto).values
+    assert guardado["modelo_router"] == "respaldo" and guardado["hora_limite"]
+    assert guardado["id_ejecucion"] == salida["id_ejecucion"] == filas[0]["id_ejecucion"]
+    assert filas[0]["modelo"] == "gemini-ficticio"
+    assert MARCADOR not in caplog.text
+
+
+def test_bloque_a_rechaza_invocacion_cruda_sin_escribir_ni_ejecutar(monkeypatch):
+    saver = InMemorySaver()
+    compilado = grafo.construir_grafo(saver)
+    contexto = {"configurable": {"thread_id": HILO}}
+    monkeypatch.setattr(router, "clasificar", prohibido("router al invocar el compilado"))
+    with pytest.raises(ValueError, match="clasificación"):
+        compilado.invoke({"ruta": "revisar_gasto", "texto": MARCADOR, "tiene_imagen": False}, contexto)
+    assert not list(saver.list(contexto))
+
+
+def test_bloque_a_revisa_pausa_activada_durante_la_clasificacion(monkeypatch):
+    saver = InMemorySaver()
+    compilado = grafo.construir_grafo(saver)
+
+    class Modelo(ModeloFalso):
+        def invoke(self, mensajes, config=None):
+            monkeypatch.setenv(VARIABLE, "1")
+            return super().invoke(mensajes, config)
+
+    modelo = Modelo({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    monkeypatch.setattr(grafo, "_agente_react", prohibido("ReAct"))
+    with pytest.raises(grafo.AgenteEnPausa, match=MENSAJE_PAUSA):
+        grafo.ejecutar(HILO, MARCADOR, grafo=compilado)
+    assert modelo.llamadas == 1
+    assert len(filas) == 1 and filas[0]["ruta"] == "sin_ruta"
+    assert not list(saver.list({"configurable": {"thread_id": HILO}}))
+
+
+@pytest.mark.usefixtures("cola_ocupada")
+def test_bloque_a_positivo_local_orienta_aunque_este_en_pausa(monkeypatch, sin_procesamiento):
+    monkeypatch.setenv(VARIABLE, "1")
+    directo = grafo.ejecutar(HILO, ORIGINAL)
+    assert directo["respuesta"] == RESPUESTA_SEGURA and directo["estado_final"] == "error"
+    with pytest.raises(grafo.AgenteEnPausa) as fallo:
+        asyncio.run(grafo.responder(HILO, ORIGINAL))
+    assert str(fallo.value) == RESPUESTA_SEGURA
+    aceptado = en_segundo_plano.lanzar(HILO, ORIGINAL)
+    datos = en_segundo_plano.consultar(aceptado["id_ejecucion"])
+    assert datos["detail"] == RESPUESTA_SEGURA and datos["estado"] == "error"
+    assert len(sin_procesamiento) == 3
+
+
+@pytest.mark.parametrize("error", [
+    TimeoutError(f"timed out: {MARCADOR}"),
+    RuntimeError(f"429 RESOURCE_EXHAUSTED: {MARCADOR}"),
+    RuntimeError(f"texto inesperado del proveedor: {MARCADOR}"),
+    None,
+])
+def test_bloque_a_falla_ambigua_con_adjuntos_orienta_sin_copiar_el_relato(error, monkeypatch, caplog):
+    modelo = ModeloFalso({"ruta": "revisar_gasto"}, error=error)
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("el grafo"))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+
+    with pytest.raises(grafo.ErrorDeEjecucion) as fallo:
+        asyncio.run(grafo.responder(HILO, "Hay algo más que necesito decir.", IMAGEN, GASTO))
+
+    assert "*4141" in str(fallo.value) and "131" in str(fallo.value)
+    assert MARCADOR not in str(fallo.value) and MARCADOR not in caplog.text
+    assert filas[0]["ruta"] == "sin_ruta" and filas[0]["id_ejecucion"] == fallo.value.id_ejecucion
+    assert modelo.llamadas == 1
+
+
+def test_bloque_b1_excepcion_despues_de_clasificar_no_sale_por_http_ni_logs(cliente, monkeypatch, caplog):
+    modelo = ModeloFalso({"ruta": "revisar_gasto", "riesgo": "no_detectado"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(registro.obtener_registro(), "propagate", True)
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+
+    def invocar(*_args, **_kwargs):
+        raise RuntimeError(MARCADOR)
+
+    monkeypatch.setattr(grafo, "obtener_grafo", lambda: SimpleNamespace(invoke=invocar))
+    respuesta = cliente.post("/chat?esperar=true", headers={"X-API-Key": CLAVE_DE_PRUEBA}, json={
+        "texto": "Revisa este gasto.", "gasto": GASTO,
+    })
+    assert respuesta.status_code == 502
+    assert "No se pudo completar el flujo de negocio" in respuesta.json()["detail"]
+    assert MARCADOR not in respuesta.text + caplog.text
+    fila, = filas
+    assert fila["ruta"] == "revisar_gasto" and fila["estado_final"] == "error"
+    assert fila["id_ejecucion"] in respuesta.json()["detail"]
+
+
+@pytest.mark.parametrize("canal", ["sincrono", "asincrono", "auditor"])
+def test_bloque_a_segunda_capa_por_http_con_correlacion(canal, cliente, monkeypatch):
+    modelo = ModeloFalso({"ruta": "reposicion_fondo", "riesgo": "posible"})
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("LangGraph"))
+    monkeypatch.setattr("api.app.leer_ejecucion", lambda _: None)
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    cabeceras = {"X-API-Key": CLAVE_DE_PRUEBA}
+    if canal == "auditor":
+        respuesta = cliente.post("/v1/chat/completions", headers=cabeceras, json={
+            "user": HILO, "messages": [{"role": "user", "content": MARCADOR}],
+        })
+        assert respuesta.status_code == 200
+        datos = respuesta.json()
+        id_ejecucion = datos["id"]
+        assert datos["choices"][0]["message"]["content"] == RESPUESTA_SEGURA
+        assert datos["agente"]["estado_final"] == "ok"
+    else:
+        ruta = "/chat?esperar=true" if canal == "sincrono" else "/chat"
+        respuesta = cliente.post(ruta, headers=cabeceras, json={"thread_id": HILO, "texto": MARCADOR})
+        assert respuesta.status_code == (200 if canal == "sincrono" else 202)
+        datos = respuesta.json()
+        id_ejecucion = datos["id_ejecucion"]
+        resultado = datos if canal == "sincrono" else esperar_fin(cliente, id_ejecucion)["resultado"]
+        afirmar_orientacion(resultado)
+    assert filas[0]["id_ejecucion"] == id_ejecucion and modelo.llamadas == 1
+
+
+def test_bloque_a_trabajo_aceptado_en_pausa_no_se_reactiva(monkeypatch):
+    monkeypatch.setenv(VARIABLE, "1")
+    cola = ColaSimulada()
+    monkeypatch.setattr(en_segundo_plano, "_GRUPO", cola)
+    monkeypatch.setattr(
+        en_segundo_plano.threading, "Timer", lambda *_a, **_k: SimpleNamespace(start=lambda: None, cancel=lambda: None),
+    )
+    monkeypatch.setattr(router, "clasificar", prohibido("Gemini"))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    id_ejecucion = en_segundo_plano.lanzar(HILO, "Revisa este gasto.")["id_ejecucion"]
+    monkeypatch.setenv(VARIABLE, "0")
+
+    (funcion, argumentos), = cola.trabajos
+    funcion(*argumentos)
+
+    terminal = en_segundo_plano.consultar(id_ejecucion)
+    assert terminal["estado"] == "error" and MENSAJE_PAUSA in terminal["detail"]
+    assert filas[0]["id_ejecucion"] == id_ejecucion and filas[0]["ruta"] == "sin_ruta"
+
+
+def test_bloque_a_fallo_en_pedido_inequivoco_conserva_aviso_de_revision(monkeypatch):
+    modelo = ModeloFalso(error=TimeoutError())
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    monkeypatch.setattr(grafo, "obtener_grafo", prohibido("LangGraph"))
+    filas = []
+    monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
+    with pytest.raises(grafo.ErrorDeEjecucion) as fallo:
+        asyncio.run(grafo.responder(HILO, "Revisa este gasto.", gasto={**GASTO, "glosa": ""}))
+    assert "Control de Gestión" in str(fallo.value)
+    assert "*4141" not in str(fallo.value) and "131" not in str(fallo.value)
+    assert filas[0]["id_ejecucion"] == fallo.value.id_ejecucion and filas[0]["ruta"] == "sin_ruta"
+
+
 @pytest.mark.usefixtures("sin_procesamiento")
 @pytest.mark.parametrize("texto, gasto, imagen", [
     pytest.param(ORIGINAL, None, None, id="auditoria"),
@@ -129,8 +488,15 @@ def test_ejecutar_corta_antes_de_invocar_incluso_un_grafo_inyectado(texto, gasto
 
 
 @pytest.mark.usefixtures("sin_procesamiento", "cola_ocupada")
-def test_responder_entrega_orientacion_antes_de_pasar_a_un_hilo(monkeypatch):
-    monkeypatch.setattr(asyncio, "to_thread", prohibido("asyncio.to_thread"))
+def test_responder_solo_entrega_metadatos_al_hilo_tecnico(monkeypatch):
+    to_thread = asyncio.to_thread
+
+    async def verificar(funcion, hilo, turno, imagen, **kwargs):
+        assert isinstance(turno, grafo.TurnoSeguro) and hilo == HILO and imagen is None
+        assert ORIGINAL not in repr(turno) and GASTO not in vars(turno).values()
+        return await to_thread(funcion, hilo, turno, imagen, **kwargs)
+
+    monkeypatch.setattr(asyncio, "to_thread", verificar)
     resultado = asyncio.run(grafo.responder(HILO, ORIGINAL, IMAGEN, GASTO, canal="web"))
 
     afirmar_orientacion(resultado)
@@ -239,33 +605,25 @@ def test_validar_mensaje_tiene_prioridad_sobre_el_detector(texto):
 
 
 @pytest.mark.usefixtures("sin_procesamiento")
-def test_pausa_directa_y_sincrona_conserva_el_error_y_registra_una_vez_por_turno(monkeypatch, caplog):
+def test_pausa_directa_y_sincrona_orienta_sin_registro_de_negocio(monkeypatch, caplog):
     monkeypatch.setenv(VARIABLE, "1")
     filas = []
     monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
 
-    async def hilo_simulado(funcion, *args):
-        assert MARCADOR not in repr(args)
-        return funcion(*args)
-
-    monkeypatch.setattr(asyncio, "to_thread", hilo_simulado)
     texto = f"{ORIGINAL} {MARCADOR}"
-    with pytest.raises(grafo.AgenteEnPausa, match=MENSAJE_PAUSA) as directo:
-        grafo.ejecutar(HILO, texto, IMAGEN, GASTO, canal="web")
-    with pytest.raises(grafo.AgenteEnPausa, match=MENSAJE_PAUSA) as sincrono:
+    directo = grafo.ejecutar(HILO, texto, IMAGEN, GASTO, canal="web")
+    with pytest.raises(grafo.AgenteEnPausa) as sincrono:
         asyncio.run(grafo.responder(HILO, texto, IMAGEN, GASTO, canal="auditor"))
-
-    assert [fila["id_ejecucion"] for fila in filas] == [directo.value.id_ejecucion, sincrono.value.id_ejecucion]
-    assert len({fila["id_ejecucion"] for fila in filas}) == 2
-    assert [fila["canal"] for fila in filas] == ["web", "auditor"]
-    assert all(fila["ruta"] == "sin_ruta" and fila["estado_final"] == "error" for fila in filas)
-    assert all(fila["version"] == VERSION and not fila["hubo_a2a"] and fila["pasos"] == 0 for fila in filas)
+    assert directo["respuesta"] == str(sincrono.value) == RESPUESTA_SEGURA
+    assert [f["id_ejecucion"] for f in filas] == [directo["id_ejecucion"], sincrono.value.id_ejecucion]
+    assert [f["canal"] for f in filas] == ["web", "auditor"]
+    assert all((f["ruta"], f["estado_final"], f["pasos"], f["id_veredicto"]) == ("sin_ruta", "error", 0, None) for f in filas)
     assert not en_segundo_plano._EJECUCIONES
-    assert MARCADOR not in repr(filas) and MARCADOR not in caplog.text
+    assert MARCADOR not in repr((directo, filas)) + caplog.text
 
 
 @pytest.mark.usefixtures("sin_procesamiento")
-def test_pausa_asincrona_acepta_y_solo_encola_el_registro_tecnico(monkeypatch, caplog):
+def test_pausa_asincrona_acepta_y_orienta_sin_encolar(monkeypatch, caplog):
     monkeypatch.setenv(VARIABLE, "1")
     cola = ColaSimulada()
     monkeypatch.setattr(en_segundo_plano, "_GRUPO", cola)
@@ -277,28 +635,26 @@ def test_pausa_asincrona_acepta_y_solo_encola_el_registro_tecnico(monkeypatch, c
     id_ejecucion = aceptado["id_ejecucion"]
     datos = en_segundo_plano.consultar(id_ejecucion)
     assert aceptado["estado"] == "en_proceso" and datos["estado"] == "error"
-    assert datos["resultado"] is None and MENSAJE_PAUSA in datos["detail"]
-    assert "id_ejecucion: " + id_ejecucion in datos["detail"]
+    assert datos["detail"] == datos["resultado"]["respuesta"] == RESPUESTA_SEGURA
+    assert datos["resultado"]["id_ejecucion"] == id_ejecucion
     assert list(en_segundo_plano._EJECUCIONES) == [id_ejecucion]
-    assert len(cola.trabajos) == 1 and not filas
-    funcion, argumentos = cola.trabajos[0]
-    assert funcion is grafo.registrar_pausa
-    assert MARCADOR not in repr(argumentos) and IMAGEN not in argumentos and GASTO not in argumentos
-    funcion(*argumentos)
-    assert len(filas) == 1
-    assert filas[0]["id_ejecucion"] == id_ejecucion
-    assert filas[0]["ruta"] == "sin_ruta" and filas[0]["estado_final"] == "error"
-    assert filas[0]["canal"] == "web" and filas[0]["version"] == VERSION
+    assert not cola.trabajos
+    fila, = filas
+    assert (fila["ruta"], fila["estado_final"], fila["pasos"]) == ("sin_ruta", "error", 0)
+    entrada = en_segundo_plano._EJECUCIONES[id_ejecucion]
+    assert entrada["_canal"] == "web" and entrada["_version"] == VERSION
+    assert IMAGEN not in entrada.values() and GASTO not in entrada.values()
     assert MARCADOR not in repr((datos, filas)) and MARCADOR not in caplog.text
 
 
-def test_turno_normal_posterior_reutiliza_el_hilo_sin_doble_deteccion_ni_registro(monkeypatch):
+def test_turno_normal_posterior_reutiliza_el_hilo_sin_doble_validacion_ni_checkpoint_intermedio(monkeypatch):
     saver = InMemorySaver()
     compilado = grafo.construir_grafo(saver)
     monkeypatch.setattr(grafo, "_GRAFO", compilado)
     monkeypatch.setattr(router, "_modelos", prohibido("Gemini"))
     monkeypatch.setattr(
-        router, "clasificar", lambda *_a, **_k: {"ruta": "fuera_de_alcance", "motivo": "prueba", "modelo": "principal"},
+        router, "clasificar",
+        lambda *_a, **_k: router.Clasificacion(ruta="fuera_de_alcance", riesgo="no_detectado", modelo="principal"),
     )
     filas = []
     monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
@@ -314,7 +670,7 @@ def test_turno_normal_posterior_reutiliza_el_hilo_sin_doble_deteccion_ni_registr
     seguro = en_segundo_plano.lanzar(HILO, f"{ORIGINAL} {MARCADOR}", canal="web")
     afirmar_orientacion(en_segundo_plano.consultar(seguro["id_ejecucion"])["resultado"])
     assert list(saver.list(configuracion)) == checkpoints and not cola.trabajos
-    assert len(filas) == 1
+    assert len(filas) == 2
 
     validar = router.validar_mensaje
     validaciones = []
@@ -333,7 +689,9 @@ def test_turno_normal_posterior_reutiliza_el_hilo_sin_doble_deteccion_ni_registr
     assert validaciones == ["Segunda consulta normal."]
     assert datos["estado"] == "ok" and datos["resultado"]["respuesta"] != RESPUESTA_SEGURA
     assert datos["resultado"]["thread_id"] == HILO and datos["resultado"]["id_ejecucion"] == posterior["id_ejecucion"]
-    assert [fila["id_ejecucion"] for fila in filas] == [anterior["id_ejecucion"], posterior["id_ejecucion"]]
+    assert [fila["id_ejecucion"] for fila in filas] == [
+        anterior["id_ejecucion"], seguro["id_ejecucion"], posterior["id_ejecucion"],
+    ]
     assert all(fila["canal"] == "web" and fila["version"] == VERSION for fila in filas)
     assert compilado.get_state(configuracion).values["texto"] == "Segunda consulta normal."
     assert MARCADOR not in repr(list(saver.list(configuracion)))
@@ -379,9 +737,10 @@ def test_cobertura_ampliada_consulta_legitima_sigue_al_router(monkeypatch):
 
     filas = []
     monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)
-    monkeypatch.setattr(router, "clasificar", lambda *_args, **_kw: {
-        "ruta": "consulta_politica", "motivo": "consulta ficticia", "modelo": "principal",
-    })
+    monkeypatch.setattr(
+        router, "clasificar",
+        lambda *_args, **_kw: router.Clasificacion(ruta="consulta_politica", riesgo="no_detectado", modelo="principal"),
+    )
     monkeypatch.setattr(consulta_politica, "responder_consulta", lambda *_: {
         "respuesta": "El plazo de prueba es de 30 días.", "herramientas_usadas": ["buscar_politica"],
     })

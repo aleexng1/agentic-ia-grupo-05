@@ -70,6 +70,21 @@ def test_solicitud_invalida_422(cliente, cuerpo):
     assert cliente.post(RUTA, json=cuerpo, headers=BEARER).status_code == 422
 
 
+@pytest.mark.parametrize("ruta,cuerpo,campo", [
+    ("/chat", {"texto": {"dato-sensible-en-clave": "dato-sensible-en-valor"}}, "texto"),
+    (RUTA, {"messages": [{"role": {"dato-sensible-en-clave": "dato-sensible-en-valor"}}]}, "role"),
+    (RUTA, {"messages": [{"role": "user", "content": [{"dato-sensible-en-clave": 1}, "dato-sensible-en-valor"]}]}, "content"),
+])
+def test_b2_422_conserva_campo_y_no_refleja_el_cuerpo(cliente, ruta, cuerpo, campo, caplog):
+    respuesta = cliente.post(ruta, json=cuerpo, headers={"X-API-Key": CLAVE_DE_PRUEBA})
+    assert respuesta.status_code == 422
+    detail = respuesta.json()["detail"]
+    assert isinstance(detail, list)
+    assert any(campo in error["loc"] and error["msg"] for error in detail)
+    assert all(set(error) == {"loc", "type", "msg"} for error in detail)
+    assert "dato-sensible" not in respuesta.text + caplog.text
+
+
 def test_si_demora_manda_latidos_y_el_json_sigue_siendo_valido(cliente, ruta_fija, filas, monkeypatch):
     ruta_fija("fuera_de_alcance")
     monkeypatch.setattr(compat_auditor, "ESPERA_SIN_LATIDO", 0.05)

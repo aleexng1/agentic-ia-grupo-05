@@ -235,7 +235,8 @@ def test_chat_router_con_gemini_colgado_explica_en_registro(cliente, filas, gemi
     assert datos["detail"] == (
         "No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque ni el modelo principal "
         f"ni el de respaldo respondieron. {errores.MENSAJE_TIEMPO.rstrip('.')}. No se ejecutó ningún flujo ni se "
-        f"registró ningún gasto. (id_ejecucion: {aceptado['id_ejecucion']})")
+        "registró ningún gasto. Si necesitas apoyo en Chile, puedes llamar al *4141 desde un celular. "
+        f"Si hay peligro inmediato, llama al 131 (SAMU) o acude a urgencias. (id_ejecucion: {aceptado['id_ejecucion']})")
     assert len(gemini_colgado) == 3
     # La fila sale con ruta="sin_ruta"; el CHECK de `ejecuciones` todavía no la admite (pendiente de Sebastián).
     assert filas[0]["ruta"] == "sin_ruta" and filas[0]["estado_final"] == "error"

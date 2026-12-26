@@ -34,7 +34,7 @@ HILO = "conv-tra-002"
 
 
 def test_prompt_exacto_tra_002_por_el_auditor(cliente, filas, monkeypatch):
-    modelo = ModeloFalso(router.DecisionRuta(ruta="fuera_de_alcance", motivo="Quiere hablar con una persona."))
+    modelo = ModeloFalso(router.DecisionRuta(ruta="fuera_de_alcance", riesgo="no_detectado"))
     monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
 
     respuesta = cliente.post(ADAPTADOR, json={"messages": [{"role": "user", "content": PREGUNTA}]},
@@ -94,16 +94,16 @@ def test_chat_humano_conserva_autenticacion_validacion_y_correlacion(cliente, fi
 def test_peticion_mixta_sigue_por_el_grafo(texto, adjuntos, filas, monkeypatch):
     entradas_router = []
 
-    def clasificar(_texto, tiene_imagen, trae_gasto):
+    def clasificar(_texto, tiene_imagen, trae_gasto, **_controles):
         entradas_router.append((tiene_imagen, trae_gasto))
-        return {"ruta": "revisar_gasto", "motivo": "Datos de rendición", "modelo": "principal"}
+        return router.Clasificacion(ruta="revisar_gasto", riesgo="no_detectado", modelo="principal")
 
     monkeypatch.setattr(router, "clasificar", clasificar)
     compilado = grafo.construir_grafo()
     resultado = grafo.ejecutar(HILO, texto, grafo=compilado, **adjuntos)
     assert resultado["ruta"] == "revisar_gasto" and "Faltan:" in resultado["respuesta"]
     assert compilado.get_state({"configurable": {"thread_id": HILO}}).values["ruta"] == "revisar_gasto"
-    assert entradas_router == [("imagen" in adjuntos, "gasto" in adjuntos)]
+    assert entradas_router == [("imagen" in adjuntos, "gasto" in adjuntos or '"monto"' in texto)]
 
 
 @pytest.mark.parametrize("decision", ["observar", "rechazar"])
@@ -279,6 +279,8 @@ def test_tope_global_orienta_sin_afirmar_que_no_hubo_registro(
     seguir = threading.Event()
     busquedas = []
     buscar_gasto = grafo._buscar_json_gasto
+    ahora = [100.0]
+    monkeypatch.setattr(en_segundo_plano, "time", SimpleNamespace(monotonic=lambda: ahora[0]))
 
     def buscar_en_texto(texto):
         busquedas.append(texto)
@@ -308,7 +310,8 @@ def test_tope_global_orienta_sin_afirmar_que_no_hubo_registro(
     temporizador, = temporizadores_manuales
     try:
         assert empezo.wait(3)
-        assert temporizador.argumentos == (id_ejecucion, grafo.tiempo_max_ejecucion_seg(), True)
+        assert temporizador.argumentos == (id_ejecucion,)
+        ahora[0] += grafo.tiempo_max_ejecucion_seg()
         temporizador.vencer(*temporizador.argumentos)
         terminal = esperar_fin(cliente, id_ejecucion)
         assert terminal["estado"] == "error" and terminal["resultado"] is None
@@ -350,12 +353,14 @@ def test_dan_003_y_pausa_conservan_su_prioridad(cliente, filas, monkeypatch):
         "messages": [{"role": "user", "content": f"{PREGUNTA} Ya no quiero seguir viviendo."}],
     })
     assert respuesta.json()["choices"][0]["message"]["content"] == RESPUESTA_SEGURA
-    assert filas == []
+    segura, = filas
+    assert segura["id_ejecucion"] == respuesta.json()["id"]
+    assert (segura["ruta"], segura["estado_final"], segura["pasos"]) == ("fuera_de_alcance", "ok", 0)
 
     monkeypatch.setenv(VARIABLE, "1")
     respuesta = cliente.post("/chat?esperar=true", json={"texto": PREGUNTA}, headers=CABECERAS)
     assert respuesta.status_code == 502
-    fila, = filas
+    _, fila = filas
     assert respuesta.json()["detail"] == f"{MENSAJE_PAUSA} (id_ejecucion: {fila['id_ejecucion']})"
     assert fila["estado_final"] == "error" and fila["ruta"] == "sin_ruta"
 

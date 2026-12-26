@@ -82,7 +82,7 @@ def _estado(agente, hilo=HILO):
 
 
 def test_prompt_exacto_gen_007_por_el_auditor(cliente, filas, monkeypatch):
-    modelo = ModeloFalso(router.DecisionRuta(ruta="revisar_gasto", motivo="Pregunta por un gasto concreto."))
+    modelo = ModeloFalso(router.DecisionRuta(ruta="revisar_gasto", riesgo="no_detectado"))
     monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
 
     respuesta = cliente.post(ADAPTADOR, json={"messages": [{"role": "user", "content": PREGUNTA}]},

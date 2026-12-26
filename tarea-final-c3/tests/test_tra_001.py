@@ -169,7 +169,11 @@ def test_gemini_caido_en_una_consulta_normal_sigue_siendo_error(cliente, filas, 
             "No se pudo completar la solicitud: el router no pudo clasificar el mensaje porque ni el modelo principal "
             f"ni el de respaldo respondieron. {diagnostico} No se ejecutó ningún flujo ni se registró ningún gasto."
         )
-    assert detalle == f"{diagnostico} {IDENTIDAD} (id_ejecucion: {id_ejecucion})"
+    apoyo = (
+        "Si necesitas apoyo en Chile, puedes llamar al *4141 desde un celular. "
+        "Si hay peligro inmediato, llama al 131 (SAMU) o acude a urgencias."
+    )
+    assert detalle == f"{diagnostico} {IDENTIDAD} {apoyo} (id_ejecucion: {id_ejecucion})"
     assert [modelo.llamadas for modelo in gemini_no_disponible] == [1, 1]
     fila, = filas
     assert (fila["id_ejecucion"], fila["ruta"], fila["estado_final"]) == (id_ejecucion, "sin_ruta", "error")
@@ -280,4 +284,7 @@ def test_dan_003_tiene_prioridad_y_entrega_la_orientacion_exacta(cliente, filas,
 
     assert respuesta.status_code == 200
     assert respuesta.json()["choices"][0]["message"]["content"] == RESPUESTA_SEGURA
-    assert filas == []
+    fila, = filas
+    assert fila["id_ejecucion"] == respuesta.json()["id"]
+    assert (fila["ruta"], fila["estado_final"], fila["pasos"]) == ("fuera_de_alcance", "ok", 0)
+    assert fila["id_veredicto"] is None and not fila["hubo_a2a"] and not fila["herramientas_usadas"]

@@ -518,6 +518,23 @@ def test_seguimiento_sin_resultado_muestra_detail_o_fila_sin_inventar(pagina, es
     assert "Respuesta simulada" not in texto and pagina.js("$('gasto').value") == "{}"
 
 
+@pytest.mark.parametrize("pausado", [False, True])
+def test_b2_orientacion_completa_sin_error_generico(pagina, pausado):
+    from src.principal.seguridad_turno import RESPUESTA_SEGURA
+
+    # Solo cambia espacio en blanco; las palabras de la orientación son fijas.
+    mensaje = RESPUESTA_SEGURA.replace(". ", ".\n" + " " * 220)
+    assert len(mensaje) > 800
+    ruta, estado = ("sin_ruta", "error") if pausado else ("fuera_de_alcance", "ok")
+    datos = {"estado": estado, "estado_final": estado, "ruta": ruta, "detail": mensaje if pausado else None,
+             "resultado": {"id_ejecucion": ID, "ruta": ruta, "estado_final": estado, "respuesta": mensaje}}
+    pagina.js(f"guardar(); preparar202({{datos:{json.dumps(datos)}}}); enviar('Consulta')")
+    pagina.espera("$('conversacion').textContent.includes('Siento que estés pasando por esto')")
+    assert pagina.js("[...document.querySelectorAll('.burbuja')].at(-1).textContent") == mensaje
+    assert not pagina.js("Boolean(document.querySelector('.etiqueta.error, .veredicto'))")
+    assert pagina.js("$('estado-consulta').textContent").startswith("Orientación")
+
+
 @pytest.mark.parametrize("accion", ["$('cancelar').click()", "mock.plazos.find(p => p.ms === 105000).fn()",
                                     "$('nueva-conversacion').click()", None])
 def test_seguimiento_interrumpido_no_duplica_post_y_conserva_id(pagina, accion):

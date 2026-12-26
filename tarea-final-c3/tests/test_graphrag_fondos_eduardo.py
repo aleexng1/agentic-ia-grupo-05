@@ -266,7 +266,7 @@ def test_chat_preserva_contrato_e_id_ejecucion(habilitado, neo4j, servicios, fil
 
     clasificador = Mock()
     clasificador.with_structured_output.return_value.invoke.return_value = {
-        "ruta": "consulta_politica", "motivo": "Pregunta hipotética sin gasto para revisar.",
+        "ruta": "consulta_politica", "riesgo": "no_detectado",
     }
     monkeypatch.setattr(router, "_modelos", lambda: [("principal", clasificador)])
     monkeypatch.setattr(grafo, "_GRAFO", grafo.construir_grafo())
@@ -277,8 +277,10 @@ def test_chat_preserva_contrato_e_id_ejecucion(habilitado, neo4j, servicios, fil
     )
     cuerpo = respuesta.json()
     mensajes, = clasificador.with_structured_output.return_value.invoke.call_args.args
-    assert PREGUNTA in mensajes[1].content
-    assert "imagen_adjunta=no" in mensajes[1].content and "gasto_estructurado_adjunto=no" in mensajes[1].content
+    assert json.loads(mensajes[1].content) == {
+        "texto": PREGUNTA.replace("FR-020", "[ID]"), "glosa": "",
+        "imagen_adjunta": False, "gasto_estructurado": False,
+    }
     assert filas[0]["ruta"] == "consulta_politica"
     if caida:
         assert respuesta.status_code == 502

@@ -408,7 +408,7 @@ def test_bloqueo_de_registrar_veredicto_por_el_grafo(revisar_gasto, monkeypatch)
     monkeypatch.setattr(modulo_grafo, "_AGENTE_REACT", None)
     monkeypatch.setattr(
         router, "clasificar",
-        lambda texto, tiene_imagen=False, trae_gasto=False: {"ruta": "revisar_gasto", "motivo": "prueba", "modelo": "principal"},
+        lambda *_a, **_k: router.Clasificacion(ruta="revisar_gasto", riesgo="no_detectado", modelo="principal"),
     )
     filas = []
     monkeypatch.setattr(registro, "guardar_ejecucion", filas.append)

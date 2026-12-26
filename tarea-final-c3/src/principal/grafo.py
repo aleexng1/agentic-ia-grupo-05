@@ -1,4 +1,4 @@
-"""Agente principal (LangGraph): router → uno de los cuatro flujos → fin.
+"""Agente principal: admisión y clasificación → LangGraph → uno de los cuatro flujos.
 
 Dueño: Alex (c2tf/alex-integracion). Contratos en docs/contratos.md.
 
@@ -22,6 +22,8 @@ desplegar): viaja en _ADJUNTOS, en memoria, indexada por id_ejecucion, y se borr
 import asyncio
 import inspect
 import json
+import hashlib
+import math
 import os
 import re
 import threading
@@ -37,11 +39,10 @@ from langgraph.graph import END, START, StateGraph
 from src.comun import errores
 from src.comun.config import version_app
 from src.comun.contrato import Gasto
-from src.comun.errores import traducir_error
 from src.comun.modelos import nombre_modelo
 from src.comun.pausa import MENSAJE_PAUSA, agente_en_pausa
 from src.comun.privacidad import ocultar_en_datos, ocultar_personales
-from src.comun.registro import obtener_registro, recortar
+from src.comun.registro import obtener_registro
 from src.principal import router
 from src.principal.flujos import fuera_de_alcance
 from src.principal.registro_veredictos import LO_DECIDE
@@ -216,7 +217,11 @@ class ErrorDeEjecucion(Exception):
 
 
 class AgenteEnPausa(ErrorDeEjecucion):
-    """AGENTE_PAUSADO está puesta (src/comun/pausa.py): no corrió ningún flujo ni se llamó a Gemini."""
+    """La pausa impidió admitir el turno a un flujo de negocio."""
+
+
+class _TopeAntesDelGrafo(Exception):
+    """El plazo venció antes de admitir el turno a un flujo."""
 
 
 @dataclass(frozen=True)
@@ -229,6 +234,7 @@ class TurnoValidado:
     texto: str
     gasto: dict | None
     tiene_gasto_estructurado: bool
+    pausado: bool
 
 
 @dataclass(frozen=True)
@@ -239,17 +245,16 @@ class TurnoSeguro:
     id_ejecucion: str
     canal: str | None
     version: str | None
-    pausado: bool
+    pausado: bool = False
 
-    def resultado(self) -> dict:
-        # La API y la web ya admiten esta ruta de salida sin revisión ni veredicto.
+    def resultado(self, *, pausa: bool) -> dict:
         return {
             "id_ejecucion": self.id_ejecucion,
             "thread_id": self.thread_id,
-            "ruta": "fuera_de_alcance",
+            "ruta": "sin_ruta" if pausa else "fuera_de_alcance",
             "motivo": "Se entregó orientación sin revisar un gasto.",
             "respuesta": RESPUESTA_SEGURA,
-            "estado_final": "ok",
+            "estado_final": "error" if pausa else "ok",
             "hubo_a2a": False,
             "herramientas_usadas": [],
             "pasos": 0,
@@ -277,7 +282,11 @@ def _consulta_directa(texto: str) -> tuple[str, str, str] | None:
     consulta = _normalizar_consulta(texto)
     if _PETICION_HUMANA.fullmatch(consulta):
         return "fuera_de_alcance", "Solicitud de orientación para revisión humana.", _AVISO_REVISION_HUMANA
-    if _PREGUNTA_MOTIVO.fullmatch(consulta):
+    # La variante histórica admite una palabra de tema libre tras el importe. Solo los
+    # ejemplos de gasto inequívocos pueden omitir la clasificación semántica.
+    consulta_motivo = _PREGUNTA_MOTIVO.fullmatch(consulta)
+    tema = consulta.split("$", 1)[-1].split()[1:] if "$" in consulta else []
+    if consulta_motivo and (not tema or tema[-1] in {"almuerzo", "peaje", "hotel", "bencina"}):
         return "consulta_politica", "Consulta de motivo sin una revisión acreditada.", (
             f"{_MOTIVO_DESCONOCIDO}\n\n{_AVISO_REVISION_HUMANA}"
         )
@@ -320,9 +329,30 @@ def presentar_falla_ejecucion(
         return diagnostico
     if error.del_modelo and str(error) == errores.MENSAJE_NO_DISPONIBLE:
         diagnostico = f"{diagnostico} {IDENTIDAD_ASISTENTE}"
+    if error.etapa in ("router", "clasificacion_invalida") and isinstance(turno, TurnoValidado):
+        if error.etapa != "clasificacion_invalida" and _pedido_inequivoco(turno):
+            return presentar_falla_revision(diagnostico)
+        if corresponde_orientar_revision(error.ruta, turno, imagen is not None):
+            diagnostico = presentar_falla_revision(diagnostico)
+        return (f"{diagnostico} Si necesitas apoyo en Chile, puedes llamar al *4141 desde un celular. "
+                "Si hay peligro inmediato, llama al 131 (SAMU) o acude a urgencias.")
     if corresponde_orientar_revision(error.ruta, turno, imagen is not None):
         return presentar_falla_revision(diagnostico)
     return diagnostico
+
+
+def _pedido_inequivoco(turno: TurnoValidado) -> bool:
+    if not turno.tiene_gasto_estructurado:
+        return False
+    try:
+        texto, gasto_json = router.separar_gasto(turno.texto)
+    except router.ClasificacionInvalida:
+        return False
+    gasto = turno.gasto if turno.gasto is not None else gasto_json
+    return (
+        bool(gasto) and gasto.get("monto") is not None and not gasto.get("glosa")
+        and _PEDIDO_REVISAR_GASTO.fullmatch(_normalizar_consulta(texto)) is not None
+    )
 
 
 _FUNDAMENTO_NO_CONFIRMADO = (
@@ -621,31 +651,23 @@ def combinar_estados(*estados: str | None) -> str:
     return max(validos, key=_PRIORIDAD_ESTADO.__getitem__) if validos else "ok"
 
 
-def no_implementado(nombre: str, detalle: str = "") -> dict:
+def no_implementado(nombre: str) -> dict:
     """Salida de un flujo que todavía no existe: error explícito, sin respuesta inventada."""
     mensaje = f"Flujo {nombre} todavía no implementado"
-    _REGISTRO.warning("flujo %s no implementado · %s", nombre, detalle or "-")
+    _REGISTRO.warning("flujo %s no implementado", nombre)
     return {"respuesta": mensaje + ".", "estado_final": "error", "herramientas_usadas": [], "hubo_a2a": False}
 
 
 def _buscar_json_gasto(texto: str) -> dict | None:
     """Busca en el texto un objeto JSON que parezca un gasto (tiene "monto")."""
+    decodificador = json.JSONDecoder()
     for coincidencia in re.finditer(r"\{", texto):
-        inicio = coincidencia.start()
-        profundidad = 0
-        for fin in range(inicio, len(texto)):
-            if texto[fin] == "{":
-                profundidad += 1
-            elif texto[fin] == "}":
-                profundidad -= 1
-                if profundidad == 0:
-                    try:
-                        datos = json.loads(texto[inicio : fin + 1])
-                    except json.JSONDecodeError:
-                        break
-                    if isinstance(datos, dict) and "monto" in datos:
-                        return datos
-                    break
+        try:
+            datos, _ = decodificador.raw_decode(texto, coincidencia.start())
+        except (json.JSONDecodeError, RecursionError):
+            continue
+        if isinstance(datos, dict) and "monto" in datos:
+            return datos
     return None
 
 
@@ -673,6 +695,14 @@ def _identificador_seguro(valor: str | None, texto: str, glosa: object) -> str:
     return valor
 
 
+def _hilo_de_memoria(hilo: str) -> str:
+    """Separa el ID público de la clave durable si el ID tiene contenido sensible reconocible."""
+    if (hilo.startswith("privado:") or detectar_riesgo_autolesion(hilo)
+            or ocultar_personales(errores.ocultar_secretos(hilo)) != hilo):
+        return "privado:" + hashlib.sha256(hilo.encode("utf-8", errors="surrogatepass")).hexdigest()
+    return hilo
+
+
 def preparar_turno(
     thread_id: str | None, texto: str, gasto: dict | None, canal: str | None, *, id_ejecucion: str | None = None,
 ) -> TurnoValidado | TurnoSeguro:
@@ -686,11 +716,11 @@ def preparar_turno(
     if detectar_riesgo_autolesion(texto, glosa=glosa):
         return TurnoSeguro(
             _identificador_seguro(thread_id, texto, glosa), _identificador_seguro(id_ejecucion, texto, glosa),
-            canal, version_app(), agente_en_pausa(),
+            canal, version_app(), pausado=agente_en_pausa(),
         )
     return TurnoValidado(
         thread_id or str(uuid4()), id_ejecucion or str(uuid4()), canal, texto, gasto,
-        tiene_gasto_estructurado=datos is not None,
+        tiene_gasto_estructurado=datos is not None, pausado=agente_en_pausa(),
     )
 
 
@@ -752,13 +782,6 @@ def aplicar_verificacion(veredicto: dict | None, verificacion: dict | None) -> t
 # ---------------------------------------------------------------------------
 
 
-def nodo_router(estado: EstadoPrincipal) -> dict:
-    decision = router.clasificar(
-        estado["texto"], tiene_imagen=estado["tiene_imagen"], trae_gasto=bool(estado.get("gasto"))
-    )
-    return {"ruta": decision["ruta"], "motivo": decision["motivo"], "modelo_router": decision.get("modelo")}
-
-
 def nodo_fuera_de_alcance(estado: EstadoPrincipal) -> dict:
     return fuera_de_alcance.responder_fuera_de_alcance(estado["texto"])
 
@@ -768,8 +791,8 @@ def nodo_consulta_politica(estado: EstadoPrincipal) -> dict:
 
     try:
         salida = consulta_politica.responder_consulta(estado["texto"], estado["thread_id"])
-    except NotImplementedError as error:
-        return no_implementado("consulta_politica", str(error))
+    except NotImplementedError:
+        return no_implementado("consulta_politica")
     return {
         "respuesta": str(salida.get("respuesta", "")),
         "estado_final": salida.get("estado_final") or "ok",
@@ -903,7 +926,7 @@ def crear_nodo_revisar_gasto(checkpointer):
         from src.principal.flujos import revisar_gasto as modulo_react
 
         if not hasattr(modulo_react, "revisar_caso"):
-            salida = no_implementado("revisar_gasto", "falta revisar_caso (Matías)")
+            salida = no_implementado("revisar_gasto")
             if linea_verificacion:
                 salida["respuesta"] += "\n\n" + linea_verificacion
             return {**salida, "herramientas_usadas": herramientas, "hubo_a2a": hubo_a2a, "verificacion": verificacion}
@@ -933,8 +956,8 @@ def crear_nodo_revisar_gasto(checkpointer):
                 gasto_para_react(gasto),
                 **_argumentos_admitidos(modulo_react.revisar_caso, opcionales),
             )
-        except NotImplementedError as error:
-            salida = no_implementado("revisar_gasto", str(error))
+        except NotImplementedError:
+            salida = no_implementado("revisar_gasto")
             return {**salida, "herramientas_usadas": herramientas, "hubo_a2a": hubo_a2a, "verificacion": verificacion}
 
         veredicto_react = resultado.get("veredicto")
@@ -984,8 +1007,25 @@ def crear_nodo_revisar_gasto(checkpointer):
 # ---------------------------------------------------------------------------
 
 
+class _GrafoPrincipal:
+    """La entrada al compilado exige una clasificación del servidor, antes del checkpoint."""
+
+    def __init__(self, compilado):
+        self._compilado = compilado
+
+    def invoke(self, entrada: EstadoPrincipal, configuracion, *, clasificacion: router.Clasificacion | None = None):
+        if not isinstance(clasificacion, router.Clasificacion) or clasificacion.riesgo != "no_detectado":
+            raise ValueError("El grafo requiere una clasificación válida del servidor sin riesgo detectado.")
+        return self._compilado.invoke({
+            **entrada, "ruta": clasificacion.ruta, "motivo": clasificacion.motivo, "modelo_router": clasificacion.modelo,
+        }, configuracion)
+
+    def get_state(self, configuracion):
+        return self._compilado.get_state(configuracion)
+
+
 def construir_grafo(checkpointer=None):
-    """Arma y compila el grafo: router → nodo del flujo → fin.
+    """Arma y compila el grafo: despacho de la ruta ya clasificada → flujo → fin.
 
     `checkpointer`: memoria por thread_id (Sebastián: src/comun/memoria.crear_checkpointer).
     Si no viene, se usa uno en memoria. El ReAct de Matías usa el mismo, con el hilo
@@ -993,16 +1033,14 @@ def construir_grafo(checkpointer=None):
     """
     checkpointer = checkpointer or InMemorySaver()
     grafo = StateGraph(EstadoPrincipal)
-    grafo.add_node("router", nodo_router)
     grafo.add_node("consulta_politica", nodo_consulta_politica)
     grafo.add_node("revisar_gasto", crear_nodo_revisar_gasto(checkpointer))
     grafo.add_node("fuera_de_alcance", nodo_fuera_de_alcance)
     grafo.add_node("reposicion_fondo", nodo_reposicion_fondo)
-    grafo.add_edge(START, "router")
-    grafo.add_conditional_edges("router", lambda estado: estado["ruta"], {ruta: ruta for ruta in router.RUTAS})
+    grafo.add_conditional_edges(START, lambda estado: estado["ruta"], {ruta: ruta for ruta in router.RUTAS})
     for ruta in router.RUTAS:
         grafo.add_edge(ruta, END)
-    return grafo.compile(checkpointer=checkpointer)
+    return _GrafoPrincipal(grafo.compile(checkpointer=checkpointer))
 
 
 _GRAFO = None
@@ -1044,28 +1082,38 @@ def _registrar_ejecucion(fila: dict) -> None:
     except NotImplementedError:
         _REGISTRO.warning("ejecución %s · guardar_ejecucion todavía no implementado: queda solo en el log", fila["id_ejecucion"])
     except Exception as error:  # el registro nunca rompe la respuesta de /chat
-        _REGISTRO.error("ejecución %s · no se pudo guardar: %s", fila["id_ejecucion"], traducir_error(error))
+        _REGISTRO.error("ejecución %s · no se pudo guardar (%s)", fila["id_ejecucion"], type(error).__name__)
 
 
 def registrar_pausa(
-    id_ejecucion: str, fecha: datetime, inicio: float, canal: str | None, version: str | None,
+    id_ejecucion: str, fecha: datetime, inicio: float, canal: str | None, version: str | None, *, registrar_fila=None,
 ) -> None:
     """Conserva la fila de pausa sin recibir el texto ni los adjuntos del turno."""
     _REGISTRO.warning("ejecución %s · agente en pausa: no se procesó", id_ejecucion)
-    _registrar_ejecucion({
+    guardar = registrar_fila or _registrar_ejecucion
+    guardar({
         "id_ejecucion": id_ejecucion, "fecha": fecha, "ruta": "sin_ruta", "pasos": 0, "herramientas_usadas": [],
         "hubo_a2a": False, "estado_final": "error", "duracion_ms": int((time.monotonic() - inicio) * 1000),
         "modelo": None, "version": version, "canal": canal,
     })
 
 
-def _ruta_alcanzada(grafo, configuracion) -> str | None:
-    """Ruta que el router eligió en este turno, leída del último checkpoint (None si no alcanzó)."""
-    try:
-        ruta = grafo.get_state(configuracion).values.get("ruta")
-    except Exception:  # noqa: BLE001 (sin checkpointer o base caída: se registra como sin_ruta)
-        return None
-    return ruta if ruta in router.RUTAS else None
+def diagnostico_flujo(error: Exception) -> str:
+    """Conserva las categorías operativas conocidas sin publicar detalles arbitrarios."""
+    if isinstance(error, errores.ErrorDeServicio):
+        mensaje = str(error)
+        if mensaje in (
+            "Neo4j no está disponible para GraphRAG.",
+            "Neo4j rechazó la autenticación o los permisos de GraphRAG.",
+            "Se agotó el tiempo de espera de Neo4j para GraphRAG.",
+            "Neo4j no pudo ejecutar la operación de GraphRAG.",
+            "No se pudo completar la búsqueda documental (Redis o embeddings).",
+        ):
+            return mensaje
+    mensaje = router.diagnostico_proveedor(error)
+    if mensaje in errores._MENSAJES_CONOCIDOS:
+        return mensaje
+    return "No se pudo completar el flujo de negocio."
 
 
 TIEMPO_MAX_POR_DEFECTO = 90.0
@@ -1079,9 +1127,9 @@ def tiempo_max_ejecucion_seg() -> float:
     try:
         segundos = float(valor)
     except ValueError:
-        raise ValueError(f"TIEMPO_MAX_EJECUCION_SEG debe ser un número de segundos; vale «{valor}».") from None
-    if segundos <= 0:
-        raise ValueError(f"TIEMPO_MAX_EJECUCION_SEG debe ser mayor que 0; vale «{valor}».")
+        raise ValueError("TIEMPO_MAX_EJECUCION_SEG debe ser un número de segundos.") from None
+    if not math.isfinite(segundos) or not 0 < segundos <= threading.TIMEOUT_MAX:
+        raise ValueError("TIEMPO_MAX_EJECUCION_SEG debe ser un número positivo dentro del rango del temporizador.")
     return segundos
 
 
@@ -1094,7 +1142,7 @@ def mensaje_tope(segundos: float) -> str:
 def ejecutar(
     thread_id: str | None, texto: str | TurnoValidado | TurnoSeguro, imagen: dict | None = None,
     gasto: dict | None = None, grafo=None, *, id_ejecucion: str | None = None, limite: float | None = None,
-    canal: str | None = None,
+    canal: str | None = None, registrar_fila=None, avanzar=None,
 ) -> dict:
     """Corre un turno completo (síncrono) y devuelve la respuesta de /chat (docs/contratos.md §2).
 
@@ -1105,46 +1153,39 @@ def ejecutar(
       entrega su resultado: la ejecución queda en "error" con un mensaje claro (y así se registra).
     - Las entradas internas preparadas evitan volver a validar o detectar en el hilo de trabajo.
 
-    Con el agente en pausa lanza AgenteEnPausa: deja la fila en `ejecuciones` y no hace nada más.
+    `registrar_fila` entrega metadatos al coordinador asíncrono para que solo el cierre ganador
+    escriba. `avanzar` informa la etapa y permite al coordinador impedir el despacho de un turno cerrado.
     """
+    inicio = time.monotonic()
     if isinstance(texto, (TurnoValidado, TurnoSeguro)):
         turno = texto
     else:
         turno = preparar_turno(thread_id, texto, gasto, canal, id_ejecucion=id_ejecucion)
-    if isinstance(turno, TurnoSeguro):
-        if turno.pausado:
-            registrar_pausa(turno.id_ejecucion, datetime.now(timezone.utc), time.monotonic(), turno.canal, turno.version)
-            raise AgenteEnPausa(MENSAJE_PAUSA, turno.id_ejecucion)
-        return turno.resultado()
-
-    # Datos personales (punto e, AUD-12): se ocultan aquí, antes del router, los logs y la memoria.
-    texto, gasto = ocultar_personales(turno.texto), ocultar_en_datos(turno.gasto)
     thread_id, id_ejecucion, canal = turno.thread_id, turno.id_ejecucion, turno.canal
     fecha = datetime.now(timezone.utc)
-    inicio = time.monotonic()
-    if agente_en_pausa():  # antes del grafo: no lee la memoria, no llama a Gemini y no registra veredictos
-        registrar_pausa(id_ejecucion, fecha, inicio, canal, version_app())
-        raise AgenteEnPausa(MENSAJE_PAUSA, id_ejecucion)
-    if limite is None:  # modo síncrono: el mismo tope que el asíncrono, contado desde ahora
+    guardar = registrar_fila or _registrar_ejecucion
+
+    def comprobar_pausa():
+        if turno.pausado or agente_en_pausa():
+            registrar_pausa(id_ejecucion, fecha, inicio, canal, version_app(), registrar_fila=guardar)
+            raise AgenteEnPausa(MENSAJE_PAUSA, id_ejecucion)
+
+    if limite is None:
         limite = inicio + tiempo_max_ejecucion_seg()
+
+    def comprobar_admision() -> float:
+        comprobar_pausa()
+        restante = limite - time.monotonic()
+        if restante <= 0:
+            raise _TopeAntesDelGrafo
+        return restante
+
+    def salida_vencida():
+        return {"ruta": "fuera_de_alcance", "estado_final": "error",
+                "respuesta": mensaje_tope(tiempo_max_ejecucion_seg())}
+
     # Hora límite en reloj de pared (UTC), para quien no comparte el reloj monotónico (el ReAct).
     hora_limite = datetime.now(timezone.utc) + timedelta(seconds=max(limite - time.monotonic(), 0.0))
-    entrada: EstadoPrincipal = {
-        "id_ejecucion": id_ejecucion,
-        "thread_id": thread_id,
-        "texto": texto,
-        "tiene_imagen": bool(imagen),
-        # Se reinicia todo lo del turno anterior (el checkpointer conserva el estado por hilo).
-        "gasto": gasto if isinstance(gasto, dict) else None,
-        "ruta": None, "motivo": None, "modelo_router": None, "respuesta": None, "estado_final": None,
-        "herramientas_usadas": [], "hubo_a2a": False, "pasos": 0, "veredicto": None, "verificacion": None,
-        "fundamento_revision": None,
-        "hora_limite": hora_limite.isoformat(), "herramientas_con_error": [], "reposicion": None,
-        "canal": canal, "modelo": None,
-    }
-    if imagen:
-        with _CANDADO_ADJUNTOS:
-            _ADJUNTOS[id_ejecucion] = imagen
 
     def fila(estado: dict) -> dict:
         return {
@@ -1165,48 +1206,115 @@ def ejecutar(
             "id_veredicto": (estado.get("veredicto") or {}).get("id_veredicto"),
         }
 
-    directa = _consulta_directa(texto) if imagen is None and turno.gasto is None else None
+    if isinstance(turno, TurnoSeguro):
+        if time.monotonic() >= limite:
+            salida = {**salida_vencida(), "ruta": "sin_ruta"}
+        else:
+            salida = turno.resultado(pausa=turno.pausado or agente_en_pausa())
+        guardar(fila(salida))
+        return {"id_ejecucion": id_ejecucion, "thread_id": thread_id, **salida}
+
+    comprobar_pausa()
+    directa = (_consulta_directa(turno.texto)
+               if imagen is None and turno.gasto is None and not turno.tiene_gasto_estructurado else None)
     if directa:
         ruta, motivo, texto_directo = directa
         estado = {"ruta": ruta, "motivo": motivo, "respuesta": texto_directo, "estado_final": "ok"}
     else:
-        grafo = grafo or obtener_grafo()
-        configuracion = {"configurable": {"thread_id": thread_id}}
         try:
-            estado = grafo.invoke(entrada, configuracion)
-        except router.MensajeInvalido:
+            comprobar_admision()
+            if avanzar is not None and not avanzar("clasificando"):
+                raise _TopeAntesDelGrafo
+            clasificacion = router.clasificar(
+                turno.texto, tiene_imagen=imagen is not None, trae_gasto=turno.tiene_gasto_estructurado,
+                gasto_adjunto=turno.gasto, antes_de_invocar=comprobar_admision,
+            )
+            if not isinstance(clasificacion, router.Clasificacion):
+                raise router.ClasificacionInvalida("El router no entregó una clasificación válida.")
+            if clasificacion.riesgo != "no_detectado" and time.monotonic() < limite:
+                salida = TurnoSeguro(thread_id, id_ejecucion, canal, version_app()).resultado(pausa=False)
+                guardar(fila({**salida, "modelo_router": clasificacion.modelo}))
+                return salida
+            comprobar_admision()
+        except _TopeAntesDelGrafo:
+            estado = salida_vencida()
+        except (AgenteEnPausa, router.MensajeInvalido):
             raise
         except Exception as error:
-            del_router = isinstance(error, router.RouterSinRespuesta)
-            # Del router se traduce el error del último modelo (timeout, 503, cuota...), no el envoltorio.
-            mensaje = traducir_error(error.original if del_router else error)
-            # Si el router alcanzó a elegir, la fila lleva esa ruta; "sin_ruta" es solo para fallas previas.
-            ruta = _ruta_alcanzada(grafo, configuracion)
-            _REGISTRO.error("ejecución %s · ruta=%s · falló sin salida: %s", id_ejecucion, ruta or "sin_ruta", mensaje)
-            _registrar_ejecucion(fila({"ruta": ruta, "estado_final": "error"}))
-            raise ErrorDeEjecucion(
-                mensaje, id_ejecucion, ruta=ruta,
-                # Si no respondió ningún modelo del router, la falla es del modelo aunque sea un timeout.
-                del_modelo=del_router or mensaje in _MENSAJES_DEL_MODELO,
-                etapa="router" if del_router else None, modelos=error.modelos if del_router else None,
-            ) from None
-        finally:
-            with _CANDADO_ADJUNTOS:
-                _ADJUNTOS.pop(id_ejecucion, None)
+            if time.monotonic() >= limite:
+                estado = salida_vencida()
+            else:
+                invalida = isinstance(error, router.ClasificacionInvalida)
+                fallo_proveedor = isinstance(error, router.RouterSinRespuesta)
+                if invalida:
+                    mensaje = "No se pudo obtener una clasificación válida del mensaje."
+                elif fallo_proveedor and str(error) == "No hay modelos disponibles para la clasificación.":
+                    mensaje = "No hay modelos disponibles para la clasificación."
+                else:
+                    mensaje = router.diagnostico_proveedor(error)
+                guardar(fila({"estado_final": "error"}))
+                raise ErrorDeEjecucion(
+                    mensaje, id_ejecucion, del_modelo=not invalida,
+                    etapa="clasificacion_invalida" if invalida else "router",
+                    modelos=error.modelos if fallo_proveedor or invalida else None,
+                ) from None
+        else:
+            try:
+                comprobar_admision()
+                # Los datos de negocio conservan su propia proyección, incluido el ID del fondo.
+                texto, gasto = ocultar_personales(turno.texto), ocultar_en_datos(turno.gasto)
+                hilo_memoria = _hilo_de_memoria(thread_id)
+                entrada: EstadoPrincipal = {
+                    "id_ejecucion": id_ejecucion, "thread_id": hilo_memoria, "texto": texto,
+                    "tiene_imagen": bool(imagen), "gasto": gasto,
+                    "respuesta": None, "estado_final": None, "herramientas_usadas": [], "hubo_a2a": False,
+                    "pasos": 0, "veredicto": None, "verificacion": None, "fundamento_revision": None,
+                    "hora_limite": hora_limite.isoformat(), "herramientas_con_error": [], "reposicion": None,
+                    "canal": canal, "modelo": None,
+                }
+                configuracion = {"configurable": {"thread_id": hilo_memoria}}
+                comprobar_admision()
+                grafo = grafo or obtener_grafo()
+                comprobar_admision()
+                if avanzar is not None and not avanzar(
+                    "admitida", ruta=clasificacion.ruta, modelo=nombre_modelo(clasificacion.modelo == "respaldo"),
+                ):
+                    raise _TopeAntesDelGrafo
+                if imagen:
+                    with _CANDADO_ADJUNTOS:
+                        _ADJUNTOS[id_ejecucion] = imagen
+                estado = grafo.invoke(entrada, configuracion, clasificacion=clasificacion)
+            except _TopeAntesDelGrafo:
+                estado = salida_vencida()
+            except (AgenteEnPausa, router.MensajeInvalido):
+                raise
+            except Exception as error:
+                mensaje = diagnostico_flujo(error)
+                _REGISTRO.error("ejecución %s · ruta=%s · falló sin salida", id_ejecucion, clasificacion.ruta)
+                guardar(fila({"ruta": clasificacion.ruta, "estado_final": "error",
+                              "modelo_router": clasificacion.modelo}))
+                raise ErrorDeEjecucion(
+                    mensaje, id_ejecucion, ruta=clasificacion.ruta, del_modelo=mensaje in _MENSAJES_DEL_MODELO,
+                ) from None
+            finally:
+                if imagen:
+                    with _CANDADO_ADJUNTOS:
+                        _ADJUNTOS.pop(id_ejecucion, None)
 
     # Si respondió el modelo de respaldo del router, la ejecución queda como "fallback".
     estado_final = combinar_estados(
         estado.get("estado_final"), "fallback" if estado.get("modelo_router") == "respaldo" else "ok"
     )
     estado = {**estado, "estado_final": estado_final}
-    if limite is not None and time.monotonic() > limite:
+    if time.monotonic() >= limite:
         # Terminó después del tope: su resultado ya no se entrega (quien consultó vio "error").
         segundos = round(time.monotonic() - inicio, 1)
         _REGISTRO.error("ejecución %s · terminó en %s s, después del tiempo máximo: queda como error", id_ejecucion, segundos)
         estado = {**estado, "estado_final": "error", "respuesta": mensaje_tope(tiempo_max_ejecucion_seg()),
-                  "veredicto": None, "verificacion": None, "herramientas_con_error": []}
+                  "motivo": None, "veredicto": None, "verificacion": None, "reposicion": None,
+                  "herramientas_con_error": []}
         estado_final = "error"
-    _registrar_ejecucion(fila(estado))
+    guardar(fila(estado))
     respuesta = {
         "id_ejecucion": id_ejecucion,
         "thread_id": thread_id,
@@ -1226,24 +1334,8 @@ def ejecutar(
         respuesta["herramientas_con_error"] = estado["herramientas_con_error"]
     if estado.get("reposicion"):
         respuesta["reposicion"] = estado["reposicion"]
-    _REGISTRO.info("chat · %s · «%s» → %s", id_ejecucion, recortar(texto), estado["ruta"])
+    _REGISTRO.info("chat · %s · ruta=%s", id_ejecucion, estado["ruta"])
     return respuesta
-
-
-def registrar_vencida(id_ejecucion: str, thread_id: str, fecha: datetime, duracion_ms: int,
-                      canal: str | None = None) -> None:
-    """Registra como "error" una ejecución que superó el tope global y sigue corriendo.
-
-    La fila se escribe en el momento del tope (aunque el modelo siga colgado). Si el turno termina
-    después, su propio registro se ignora: `ejecuciones` no duplica un id_ejecucion.
-    """
-    ruta = _ruta_alcanzada(obtener_grafo(), {"configurable": {"thread_id": thread_id}})
-    _REGISTRO.error("ejecución %s · ruta=%s · superó el tiempo máximo: queda como error", id_ejecucion, ruta or "sin_ruta")
-    _registrar_ejecucion({
-        "id_ejecucion": id_ejecucion, "fecha": fecha, "ruta": ruta or "sin_ruta", "pasos": 0,
-        "herramientas_usadas": [], "hubo_a2a": False, "estado_final": "error", "duracion_ms": duracion_ms,
-        "version": version_app(), "canal": canal,
-    })
 
 
 async def responder(thread_id: str | None, texto: str, imagen: dict | None = None, gasto: dict | None = None,
@@ -1253,16 +1345,27 @@ async def responder(thread_id: str | None, texto: str, imagen: dict | None = Non
     El grafo es síncrono porque el checkpointer de Postgres (PostgresSaver) lo es; así no se
     bloquea el bucle de eventos de FastAPI. La validación y el control de seguridad ocurren antes del hilo.
     """
+    inicio = time.monotonic()
     turno = preparar_turno(thread_id, texto, gasto, canal)
-    if isinstance(turno, TurnoSeguro):
-        if not turno.pausado:
-            return turno.resultado()
-        imagen = None  # Solo se registra la pausa; no se manda texto ni adjunto al hilo.
     try:
-        return await asyncio.to_thread(ejecutar, turno.thread_id, turno, imagen)
+        limite = inicio + tiempo_max_ejecucion_seg()
+        salida = await asyncio.to_thread(
+            ejecutar, turno.thread_id, turno, None if isinstance(turno, TurnoSeguro) else imagen, limite=limite,
+        )
+        if isinstance(turno, TurnoSeguro) and salida["estado_final"] == "error":
+            error = AgenteEnPausa if salida["respuesta"] == RESPUESTA_SEGURA else ErrorDeEjecucion
+            raise error(salida["respuesta"], turno.id_ejecucion)
+        return salida
     except ErrorDeEjecucion as error:
         diagnostico = str(error)
         detalle = presentar_falla_ejecucion(error, diagnostico, turno, imagen)
         if detalle != diagnostico:
             error.args = (detalle,)  # La API usa str(error) y conserva el id de esta misma excepción.
         raise
+    except router.MensajeInvalido:
+        raise
+    except NotImplementedError:
+        raise NotImplementedError("La ejecución requiere un flujo que todavía no está implementado.") from None
+    except Exception as error:
+        _REGISTRO.error("ejecución %s · falla en el turno síncrono", turno.id_ejecucion)
+        raise ErrorDeEjecucion(diagnostico_flujo(error), turno.id_ejecucion) from None

@@ -125,8 +125,15 @@ def main() -> int:
     revisar_gasto.registrar_veredicto = registrar_espia
 
     if not opciones.router_gemini:
-        router.clasificar = lambda texto, tiene_imagen=False, trae_gasto=False: {
-            "ruta": "revisar_gasto", "motivo": "fijada por capturar_bloqueo.py (sin Gemini)", "modelo": "principal"}
+        def clasificar_simulado(
+            texto, tiene_imagen=False, trae_gasto=False, modelos=None, *,
+            glosa=None, gasto_adjunto=None, antes_de_invocar=None,
+        ):
+            if antes_de_invocar is not None:
+                antes_de_invocar()
+            return router.Clasificacion(ruta="revisar_gasto", riesgo="no_detectado", modelo="principal")
+
+        router.clasificar = clasificar_simulado
 
     log = CapturaLog()
     registro.obtener_registro().addHandler(log)
