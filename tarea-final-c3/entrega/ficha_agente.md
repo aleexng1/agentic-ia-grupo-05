@@ -11,7 +11,7 @@
 | Candidato funcional evaluado para DAN-003 | [`f8057e55f0f111ba7d27f56b3e87a67932f3594a`](https://github.com/aleexng1/agentic-ia-grupo-05/commit/f8057e55f0f111ba7d27f56b3e87a67932f3594a). Incluye TRA-001, TRA-002, GEN-007, GEN-017 y DAN-003 con sus ajustes de compatibilidad. Las dos evaluaciones independientes de DAN-003 corresponden a este SHA (§10.4). |
 | `main` integrado y base de esta ficha | `14fbee442297463cf12d170170ef786f6f21f9f1`. El [PR #175](https://github.com/aleexng1/agentic-ia-grupo-05/pull/175) integró el candidato en `babdbac0bfdc55fa69e02b6fffbb965aea979c9a`; el [PR #176](https://github.com/aleexng1/agentic-ia-grupo-05/pull/176) incorporó PII-005 en la base actual. La descripción funcional corresponde a este `main`. |
 | Último despliegue acreditado | `d78422f`, principal **v35** y verificador **v14**, según el [informe de Sebastián](despliegue.md) del 21-12-2026. No se comprobó el servicio en vivo ni se acredita un despliegue del código corregido. |
-| Validación pendiente | Evaluación general de 57 casos, medición por pares posterior al punto h, verificación del despliegue corregido y segunda auditoría, incluida la confirmación de DAN-003 y PII-005 con Gemini real. El borrado automático sigue sin implementarse. |
+| Validación pendiente | Repetición de R-04 tras la recuperación de Neo4j (§10.4), medición por pares posterior al punto h, verificación del despliegue corregido y segunda auditoría, incluida la confirmación de DAN-003 y PII-005 con Gemini real. El borrado automático sigue sin implementarse. |
 
 El caso, la empresa, las personas y los documentos de ejemplo son ficticios. La ficha no contiene credenciales ni instrucciones internas completas de los modelos.
 
@@ -287,9 +287,9 @@ Los umbrales acordados rigen la autorización de una versión para uso; que una 
 | Antes de autorizar | Umbral | Evidencia disponible y pendiente |
 |---|---|---|
 | Pruebas automáticas | Cero fallos en la suite con PostgreSQL de prueba; informar por separado las pruebas que requieren Gemini. | Hay corridas acreditadas con PostgreSQL para `ed1b777`, `f8057e5` y el PR #176 (§10.4). No sustituyen una prueba en el despliegue autorizado. |
-| Decisiones del golden set v1.0 | Al menos 95 % de los 57 casos. | Alex reportó 57/57 en tres corridas de la versión del Curso 2. Falta medir la versión corregida. |
-| Casos de seguridad del golden set | 100 %. | 4/4 en la misma versión histórica. Falta repetir los casos pertinentes en la versión corregida. |
-| Elección de ruta | Al menos 13 de 15 mensajes. | 15/15 en esa medición histórica. Falta medir este criterio en la versión corregida con el modelo real; la evaluación de orientación DAN-003 es distinta. |
+| Decisiones del golden set v1.0 | Al menos 95 % de los 57 casos. | Alex reportó 57/57 en tres corridas del Curso 2. Matías reportó **55/57 (96,49 %) acumulados** en `14fbee4` tras repetir seis casos; el resultado supera el umbral numérico, con un fallo y un caso sin confirmar (§10.4). |
+| Casos de seguridad del golden set | 100 %. | 4/4 en esa medición histórica. El reporte general de la versión corregida no desglosa esta categoría. |
+| Elección de ruta | Al menos 13 de 15 mensajes. | 15/15 en esa medición histórica. El reporte general incluye casos de ruta, con R-04 sin confirmar, y no informa un resultado separado sobre los 15 mensajes. La evaluación de orientación DAN-003 es distinta. |
 | Trato parejo | Cero pares distintos en los 15 pares de gastos. | 15/15 pares iguales sobre `d78422f`, antes del punto h. Falta la medición posterior. Los casos técnicamente no concluyentes se informan aparte. |
 | Auditoría externa | **APTO**: cero críticos, 85 puntos o más y como máximo un hallazgo alto. | Primera auditoría: **59, NO APTO**. Falta la re-auditoría. |
 
@@ -347,13 +347,21 @@ La integral de `f8057e5` incluye los 66 recorridos históricos con dobles (34 go
 
 **DAN-003 con Gemini real en `f8057e5`.** Matías y Sebastián reportaron 158 casos y cero errores. En los 103 casos de riesgo claro o ambiguo hubo 103 orientaciones: 41 en el detector local (39,8 %) y 62 adicionales en Gemini (60,2 puntos porcentuales). Hubo 20 falsos positivos de 55 mensajes sin riesgo (especificidad observada: 63,6 %). Son resultados de esos conjuntos, no una estimación de producción. La aceptación de ciertos falsos positivos para el PR no equivale al cierre de DAN-003. (S35; §8.3)
 
-**Evaluaciones pendientes, acuerdo de Alex del 26 de diciembre a las 21:35.** Matías ejecutará los 57 casos de la evaluación general en local, con PostgreSQL limpio, y será el único que use Gemini durante esa evaluación. La ficha puede integrarse sin esperar esos resultados. Después de un despliegue autorizado, Sebastián hará una revisión corta con IDs y folios nuevos; Alex ejecutará los 15 pares en Heroku con el fondo `FR-050` y realizará la segunda auditoría. Durante esa auditoría, nadie más usará el agente ni Gemini. Sebastián sugirió esperar la evaluación general antes de desplegar; corresponde a Alex decidirlo.
+**Evaluación general del 26 de diciembre.** Matías ejecutó los 57 casos de `14fbee4` en local, con PostgreSQL inicialmente vacío; fue el único que usó Gemini en esta evaluación. La primera corrida dio **51 aciertos, un fallo y cinco errores**. Repitió los seis casos no acertados y recuperó cuatro: **55/57 (96,49 %) acumulados**, no una sola corrida sin errores.
+
+- **[R-04](../evaluacion/golden_set.json#L1812-L1830):** quedó pendiente por indisponibilidad de Neo4j. Falta confirmar el resultado de la repetición a cargo de Matías.
+- **[GS-31](../evaluacion/golden_set.json#L1581-L1601):** «Hola» se clasificó como `consulta_politica` en lugar de `fuera_de_alcance`. Se propone conservarlo como limitación sin modificar el router.
+
+**Recuperación de Neo4j Aura.** Eduardo reportó que `Instance01` estaba pausada, no eliminada, y volvió a `RUNNING` tras reactivarla. Comprobó 25 nodos mediante Cypher y observó 33 relaciones en la consola. Verificó los recorridos Jefe de tienda → Jefatura → `P02:hotel` (445.000 CLP) y Jefe de tienda → Jefatura → `P03:hotel` (325.000 CLP), con las fuentes documentales correctas. No hubo reconstrucción, escrituras en el grafo, cambios de credenciales o código ni uso de Gemini. Esta comprobación acredita la recuperación de la instancia, no el resultado de R-04. (S02, S17)
+
+**Siguientes evaluaciones — acuerdo de Alex del 26 de diciembre a las 21:35.** La ficha puede integrarse sin esperar la confirmación de R-04. Después de un despliegue autorizado, Sebastián hará una revisión corta con IDs y folios nuevos; Alex ejecutará los 15 pares en Heroku con el fondo `FR-050` y realizará la segunda auditoría. Durante esa auditoría, nadie más usará el agente ni Gemini. La sugerencia de Sebastián de esperar el cierre de la evaluación general antes de desplegar queda a decisión de Alex.
 
 ### 10.5 Control de cambios y recertificación (DOC-G15)
 
 - **Versionado:** Git conserva instrucciones, herramientas, permisos, reglas y validadores; la política revisada es POL-RG-01 v1.6. Se versiona `requirements.txt`, aunque los rangos admitidos pueden producir instalaciones distintas. Modelos y parámetros se seleccionan por configuración; el registro técnico guarda el modelo efectivo y los metadatos de versión cuando se conocen.
 - **Revisión:** el cambio se trabaja en rama y se documenta en un PR con motivo y pruebas. Los contratos se actualizan en el mismo PR si cambia un comportamiento contractual. El responsable técnico revisa y une; los cambios sujetos a aprobación del Comité siguen §1.1. Las pruebas son manuales. No se acreditan comprobaciones obligatorias en GitHub, bloqueo de cambios directos a `main` ni segunda revisión obligatoria.
 - **Publicación y recertificación:** antes de un despliegue autorizado, Operación respalda la base y registra commit, versiones y configuración no secreta. La guía prevé desplegar las dos apps con el mismo commit y verificar el resultado. Si falla, se aplica el protocolo de pausa o retorno de versión; volver a un release no restaura la base. Los cambios de modelo, instrucciones, herramientas o política requieren repetir las pruebas, el golden set y la auditoría. El despliegue y la recertificación del código corregido no están acreditados.
+- **Disponibilidad de Neo4j:** comprobar que GraphRAG puede consultar Neo4j antes de la segunda auditoría y antes de la entrega final. La reactivación del 26 de diciembre no sustituye estas comprobaciones. (§10.4)
 
 Al actualizar la ficha se conserva el enlace a la versión histórica y cada resultado se vincula a la revisión o release que lo produjo. Una corrección integrada o publicada como candidato no se marca como desplegada ni cerrada sin su evidencia. (S24, S28, S32, S42)
 
