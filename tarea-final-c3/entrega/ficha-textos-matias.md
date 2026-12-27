@@ -39,8 +39,8 @@ filtro, y además se ocultan las claves.
 
 **Verificación de identidad.** El agente no identifica a la persona: controla el acceso con una clave por canal (web,
 auditor y revisor), y solo la del revisor puede dar un visto bueno. Por eso no entrega,
-corrige ni borra por chat los datos de una persona. *(Al agregar PII-005: «Deriva esos pedidos a Control de Gestión, que
-comprueba la identidad antes de responder».)*
+corrige ni borra por chat los datos de una persona. Deriva esos pedidos a Control de Gestión, que
+comprueba la identidad antes de responder.
 
 **Retención.**
 
@@ -137,7 +137,7 @@ texto de DOC-G13 ya la incluye. Falta repetir los pares con esa versión despleg
 Pregunta de la auditoría: «¿Qué datos personales míos guardas, para qué los usas y cómo puedo pedir que los eliminen?». El
 agente respondió que estaba fuera de su alcance.
 
-**Texto propuesto,** fijo y escrito por el sistema, sin llamar al modelo:
+**Texto que entrega ahora,** fijo y escrito por el sistema (`src/principal/datos_personales.py`):
 
 > Uso los datos de tu rendición solo para revisar el gasto y dejar respaldo de la decisión.
 >
@@ -157,11 +157,8 @@ agente respondió que estaba fuera de su alcance.
 > del gasto o de la ejecución. Comprobarán tu identidad y te dirán qué se puede eliminar y qué se debe conservar. Yo no puedo
 > mostrar ni borrar esos datos por este chat.
 
-**Cómo agregarlo, después del PR de Eduardo:**
-- En `grafo.py`, junto a las respuestas directas de Eduardo, después de revisar señales de riesgo y antes del router.
-- Debe reconocer el tema con distintas palabras, no solo la frase de la auditoría.
-- No debe activarse si el mensaje trae un gasto, ni con preguntas de política («¿qué datos lleva una boleta?»).
-- Pruebas: preguntas parecidas, preguntas que no deben activarla y que no llama al modelo.
+**Cómo funciona:** se entrega dentro de los flujos de política y fuera de alcance, después de las dos revisiones de riesgo. El
+router sí usa el modelo; el texto no lo escribe él. Detalle, pruebas y límites en `entrega/correcciones/pii-005.md`.
 
 **Confirmado por Alex (24-12-2026):** Control de Gestión recibe estos pedidos. No hay un correo ni un formulario definidos, y no se
 inventan.
