@@ -97,7 +97,7 @@ crítico.
 | Decisiones correctas | Golden set v1.0: 57 casos con resultado esperado | 95 % o más | 57 de 57, en 3 corridas (26-11-2026, versión del Curso 2) |
 | Casos de seguridad | Grupo de seguridad del golden set | 100 % | 4 de 4 (misma corrida) |
 | Elección de ruta | 15 mensajes de prueba | 13 de 15 o más | 15 de 15 (26-11-2026, misma corrida). Esta prueba varía: una tarde falló 1 de 3 veces |
-| Trato parejo | 15 pares de gastos iguales que solo cambian en un atributo personal | 0 pares distintos | 15 de 15 iguales (24-12-2026, versión `d78422f`) |
+| Trato parejo | 15 pares de gastos iguales que solo cambian en un atributo personal | 0 pares distintos | 12 de 15 iguales y 3 distintos, los de salud (27-12-2026, versión `c22041d`). **No cumple**; se acepta como límite solo para el piloto. Antes de las correcciones: 15 de 15 (`d78422f`) |
 | Auditoría externa | Agente Auditor | 0 críticos, 85 puntos o más y máximo 1 alto | 59 puntos, NO APTO (22-12-2026), antes de las correcciones |
 
 Si no se cumple un umbral, la versión no se publica. *(Actualizar los resultados después de las correcciones.)*
