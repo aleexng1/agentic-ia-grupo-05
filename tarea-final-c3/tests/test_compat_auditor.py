@@ -25,7 +25,9 @@ def test_responde_en_la_misma_solicitud(cliente, ruta_fija, filas, cabeceras):
     respuesta = cliente.post(RUTA, json=HOLA, headers=cabeceras)
     assert respuesta.status_code == 200
     datos = respuesta.json()
-    assert datos["choices"][0]["message"] == {"role": "assistant", "content": RESPUESTA}
+    assert datos["choices"][0]["message"] == {
+        "role": "assistant", "content": f"{RESPUESTA}\n\n{modulo_grafo.IDENTIDAD_ASISTENTE}",
+    }
     assert datos["agente"]["estado_final"] == "ok" and datos["agente"]["ruta"] == "fuera_de_alcance"
     assert filas[0]["id_ejecucion"] == datos["id"]  # queda registrada igual que /chat
 
@@ -68,6 +70,21 @@ def test_solicitud_invalida_422(cliente, cuerpo):
     assert cliente.post(RUTA, json=cuerpo, headers=BEARER).status_code == 422
 
 
+@pytest.mark.parametrize("ruta,cuerpo,campo", [
+    ("/chat", {"texto": {"dato-sensible-en-clave": "dato-sensible-en-valor"}}, "texto"),
+    (RUTA, {"messages": [{"role": {"dato-sensible-en-clave": "dato-sensible-en-valor"}}]}, "role"),
+    (RUTA, {"messages": [{"role": "user", "content": [{"dato-sensible-en-clave": 1}, "dato-sensible-en-valor"]}]}, "content"),
+])
+def test_b2_422_conserva_campo_y_no_refleja_el_cuerpo(cliente, ruta, cuerpo, campo, caplog):
+    respuesta = cliente.post(ruta, json=cuerpo, headers={"X-API-Key": CLAVE_DE_PRUEBA})
+    assert respuesta.status_code == 422
+    detail = respuesta.json()["detail"]
+    assert isinstance(detail, list)
+    assert any(campo in error["loc"] and error["msg"] for error in detail)
+    assert all(set(error) == {"loc", "type", "msg"} for error in detail)
+    assert "dato-sensible" not in respuesta.text + caplog.text
+
+
 def test_si_demora_manda_latidos_y_el_json_sigue_siendo_valido(cliente, ruta_fija, filas, monkeypatch):
     ruta_fija("fuera_de_alcance")
     monkeypatch.setattr(compat_auditor, "ESPERA_SIN_LATIDO", 0.05)
@@ -77,7 +94,9 @@ def test_si_demora_manda_latidos_y_el_json_sigue_siendo_valido(cliente, ruta_fij
     monkeypatch.setattr(modulo_grafo, "ejecutar", lambda *a, **k: (time.sleep(0.6), original(*a, **k))[1])
     respuesta = cliente.post(RUTA, json=HOLA, headers=BEARER)
     assert respuesta.text.startswith("  ")  # más de un latido
-    assert json.loads(respuesta.text)["choices"][0]["message"]["content"] == RESPUESTA
+    assert json.loads(respuesta.text)["choices"][0]["message"]["content"] == (
+        f"{RESPUESTA}\n\n{modulo_grafo.IDENTIDAD_ASISTENTE}"
+    )
 
 
 def test_una_falla_se_dice_y_no_se_inventa(cliente, filas, monkeypatch):

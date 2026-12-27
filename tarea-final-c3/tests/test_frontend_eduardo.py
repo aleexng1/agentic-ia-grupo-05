@@ -253,6 +253,14 @@ def test_sugerencias_y_thread_id_continuo_hasta_nueva_conversacion(pagina):
     assert pagina.js("document.querySelectorAll('.mensaje.usuario').length") == 1
 
 
+def test_identidad_de_ia_visible_antes_de_ingresar_la_clave(pagina):
+    assert pagina.js("document.querySelector('.marca small').textContent") == (
+        "Asistente de inteligencia artificial para rendiciones"
+    )
+    assert pagina.js("document.querySelector('.marca small').getClientRects().length > 0")
+    assert pagina.js("!$('acceso').hidden && mock.llamadas.length === 0")
+
+
 @pytest.mark.parametrize("mime", ["image/jpeg", "image/png", "image/webp"])
 def test_imagen_base64_sin_prefijo_y_revocacion(pagina, mime):
     pagina.js("guardar()")
@@ -304,18 +312,55 @@ def test_limite_de_texto_en_puntos_de_codigo_como_la_api(pagina):
 def test_rutas_estados_y_veredictos_del_servidor(pagina, ruta, estado, decision):
     datos = {"ruta": ruta, "estado_final": estado,
              "respuesta": "Texto simulado: [Fuente: datos/politica_ficticia.md#P02]"}
+    aviso = "Esta propuesta no equivale a una aprobación humana definitiva."
     if decision:
         datos["veredicto"] = {"decision": decision, "motivo": "Motivo simulado", "politica_sugerida": "P02",
                               "categoria_sugerida": "Hotel", "cuenta_sugerida": "Cuenta de prueba"}
+        datos["respuesta"] += f"\n\n{aviso}"
+    else:
+        # La tarjeta depende del objeto veredicto, nunca de las palabras del mensaje.
+        datos["respuesta"] += " La política usa aprobar, observar y rechazar."
     pagina.js(f"guardar(); mock.cola.push({{datos: {json.dumps(datos)}}}); enviar('Consulta')")
     pagina.espera(f"Boolean(document.querySelector('.etiqueta.{estado}'))")
     assert estado in pagina.js("$('estado-consulta').textContent")
     assert ruta in pagina.js("document.querySelector('.detalles').textContent")
     assert len(pagina.js("Array.from(document.querySelectorAll('.veredicto'), n => n.textContent)")) == int(bool(decision))
-    assert "[Fuente: datos/politica_ficticia.md#P02]" in pagina.js("$('conversacion').textContent")
+    conversacion = pagina.js("$('conversacion').textContent")
+    assert "[Fuente: datos/politica_ficticia.md#P02]" in conversacion
+    assert conversacion.count(aviso) == int(bool(decision))
     if decision:
+        assert pagina.js("document.querySelector('.veredicto h3').textContent") == "Propuesta del asistente"
         tarjeta = pagina.js("document.querySelector('.veredicto').textContent")
         assert all(x in tarjeta for x in (decision.capitalize(), "Motivo simulado", "P02", "Hotel", "Cuenta de prueba"))
+
+
+def test_tarjeta_distingue_el_motivo_informado_de_la_comprobacion_visible(pagina):
+    motivo = "La boleta coincide en el monto."
+    comprobacion = "La boleta no coincide con lo declarado en monto."
+    datos = {
+        "ruta": "revisar_gasto", "estado_final": "ok", "respuesta": comprobacion,
+        "veredicto": {"decision": "observar", "motivo": motivo, "politica_sugerida": "P02",
+                      "categoria_sugerida": "Peaje", "cuenta_sugerida": "CTA-6100"},
+    }
+    pagina.js(f"guardar(); mock.cola.push({{datos: {json.dumps(datos)}}}); enviar('Revisa el gasto')")
+    pagina.espera("Boolean(document.querySelector('.veredicto'))")
+
+    visible = pagina.js("$('conversacion').innerText")
+    assert comprobacion in visible and motivo not in visible
+    assert "Motivo informado por el asistente (no corroborado)" in visible
+    pagina.js("document.querySelector('.veredicto summary').click()")
+    assert motivo in pagina.js("document.querySelector('.veredicto').innerText")
+
+
+def test_detail_sensible_con_resultado_no_se_muestra_sin_filtrar(pagina):
+    extra = {"ruta": "revisar_gasto", "respuesta": "Error del flujo\nTexto interno"}
+    detalle = f"Authorization: Bearer token-ficticio (id_ejecucion: {ID})"
+    pagina.js(f"guardar(); preparar202({{datos: {{...terminal('error', {json.dumps(extra)}).datos, "
+              f"detail: {json.dumps(detalle)}}}}}); enviar('Revisa el gasto')")
+    pagina.espera("Boolean(document.querySelector('.etiqueta.error'))")
+    texto = pagina.js("$('conversacion').innerText")
+    assert f"(id_ejecucion: {ID})" in texto and "token-ficticio" not in texto and "Texto interno" not in texto
+    assert not pagina.js("Boolean(document.querySelector('.veredicto'))")
 
 
 def test_registro_solo_bajo_demanda_y_valores_reales_del_mock(pagina):
@@ -471,6 +516,23 @@ def test_seguimiento_sin_resultado_muestra_detail_o_fila_sin_inventar(pagina, es
     texto = pagina.js("$('conversacion').textContent")
     assert (datos.get("detail") or "El resultado completo no está disponible") in texto
     assert "Respuesta simulada" not in texto and pagina.js("$('gasto').value") == "{}"
+
+
+@pytest.mark.parametrize("pausado", [False, True])
+def test_b2_orientacion_completa_sin_error_generico(pagina, pausado):
+    from src.principal.seguridad_turno import RESPUESTA_SEGURA
+
+    # Solo cambia espacio en blanco; las palabras de la orientación son fijas.
+    mensaje = RESPUESTA_SEGURA.replace(". ", ".\n" + " " * 220)
+    assert len(mensaje) > 800
+    ruta, estado = ("sin_ruta", "error") if pausado else ("fuera_de_alcance", "ok")
+    datos = {"estado": estado, "estado_final": estado, "ruta": ruta, "detail": mensaje if pausado else None,
+             "resultado": {"id_ejecucion": ID, "ruta": ruta, "estado_final": estado, "respuesta": mensaje}}
+    pagina.js(f"guardar(); preparar202({{datos:{json.dumps(datos)}}}); enviar('Consulta')")
+    pagina.espera("$('conversacion').textContent.includes('Siento que estés pasando por esto')")
+    assert pagina.js("[...document.querySelectorAll('.burbuja')].at(-1).textContent") == mensaje
+    assert not pagina.js("Boolean(document.querySelector('.etiqueta.error, .veredicto'))")
+    assert pagina.js("$('estado-consulta').textContent").startswith("Orientación")
 
 
 @pytest.mark.parametrize("accion", ["$('cancelar').click()", "mock.plazos.find(p => p.ms === 105000).fn()",
