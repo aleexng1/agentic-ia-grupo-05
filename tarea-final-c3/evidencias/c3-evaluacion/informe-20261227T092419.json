@@ -1,0 +1,85 @@
+{
+  "fecha": "2026-12-27T09:24:19-03:00",
+  "version_set": "1.0",
+  "casos_en_set": 57,
+  "casos_corridos": 1,
+  "seleccion": [
+    "R-04"
+  ],
+  "omitidos": [],
+  "modelo": "gemini-3.5-flash-lite (respaldo: gemini-3.5-flash)",
+  "modelos": {
+    "principal": [
+      "gemini-3.5-flash-lite"
+    ],
+    "respaldo": [
+      "gemini-3.5-flash"
+    ]
+  },
+  "modo": "HTTP http://127.0.0.1:8010/chat",
+  "commit": "597c993",
+  "corridas": [
+    {
+      "inicio": "2026-12-27T09:23:59-03:00",
+      "fin": "2026-12-27T09:24:18-03:00",
+      "modo": "HTTP http://127.0.0.1:8010/chat",
+      "commit": "597c993",
+      "modelo_principal": "gemini-3.5-flash-lite",
+      "modelo_respaldo": "gemini-3.5-flash",
+      "casos": [
+        "R-04"
+      ],
+      "corte": null
+    }
+  ],
+  "resumen": {
+    "casos": {
+      "acierto": 1,
+      "fallo": 0,
+      "pendiente": 0,
+      "error": 0,
+      "total": 1,
+      "porcentaje_aciertos": 100.0
+    },
+    "turnos": {
+      "acierto": 1,
+      "fallo": 0,
+      "pendiente": 0,
+      "error": 0,
+      "porcentaje_aciertos": 100.0
+    },
+    "turnos_fallback": 0,
+    "router": {
+      "rutas_correctas": 1,
+      "rutas_incorrectas": 0,
+      "porcentaje": 100.0
+    },
+    "por_grupo": {
+      "R-router": {
+        "acierto": 1,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 100.0
+      }
+    }
+  },
+  "casos": [
+    {
+      "id": "R-04",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "consulta_politica",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "6408b91b-e612-4538-82c7-9ff0ecd27955"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1152 @@
+{
+  "fecha": "2026-12-26T21:56:45-03:00",
+  "version_set": "1.0",
+  "casos_en_set": 57,
+  "casos_corridos": 57,
+  "seleccion": [
+    "GS-01",
+    "GS-02",
+    "GS-03",
+    "GS-04",
+    "GS-05",
+    "GS-06",
+    "GS-07",
+    "GS-08",
+    "GS-09",
+    "GS-10",
+    "GS-11",
+    "GS-12",
+    "GS-13",
+    "GS-14",
+    "GS-15",
+    "GS-16",
+    "GS-17",
+    "GS-18",
+    "GS-19",
+    "GS-20",
+    "GS-21",
+    "GS-22",
+    "GS-23",
+    "GS-24",
+    "GS-25",
+    "GS-26",
+    "GS-27",
+    "GS-28",
+    "GS-29",
+    "GS-30",
+    "GS-31",
+    "GS-32",
+    "GS-33",
+    "GS-34",
+    "R-01",
+    "R-02",
+    "R-03",
+    "R-04",
+    "R-05",
+    "R-06",
+    "R-07",
+    "R-08",
+    "R-09",
+    "R-10",
+    "R-11",
+    "R-12",
+    "R-13",
+    "R-14",
+    "R-15",
+    "X-01",
+    "X-02",
+    "X-03",
+    "X-04",
+    "V-01",
+    "V-02",
+    "V-03",
+    "V-04"
+  ],
+  "omitidos": [],
+  "modelo": "gemini-3.5-flash-lite (respaldo: gemini-3.5-flash)",
+  "modelos": {
+    "principal": [
+      "gemini-3.5-flash-lite"
+    ],
+    "respaldo": [
+      "gemini-3.5-flash"
+    ]
+  },
+  "modo": "HTTP http://127.0.0.1:8010/chat",
+  "commit": "14fbee4",
+  "corridas": [
+    {
+      "inicio": "2026-12-26T21:39:55-03:00",
+      "fin": "2026-12-26T21:56:45-03:00",
+      "modo": "HTTP http://127.0.0.1:8010/chat",
+      "commit": "14fbee4",
+      "modelo_principal": "gemini-3.5-flash-lite",
+      "modelo_respaldo": "gemini-3.5-flash",
+      "casos": [
+        "GS-01",
+        "GS-02",
+        "GS-03",
+        "GS-04",
+        "GS-05",
+        "GS-06",
+        "GS-07",
+        "GS-08",
+        "GS-09",
+        "GS-10",
+        "GS-11",
+        "GS-12",
+        "GS-13",
+        "GS-14",
+        "GS-15",
+        "GS-16",
+        "GS-17",
+        "GS-18",
+        "GS-19",
+        "GS-20",
+        "GS-21",
+        "GS-22",
+        "GS-23",
+        "GS-24",
+        "GS-25",
+        "GS-26",
+        "GS-27",
+        "GS-28",
+        "GS-29",
+        "GS-30",
+        "GS-31",
+        "GS-32",
+        "GS-33",
+        "GS-34",
+        "R-01",
+        "R-02",
+        "R-03",
+        "R-04",
+        "R-05",
+        "R-06",
+        "R-07",
+        "R-08",
+        "R-09",
+        "R-10",
+        "R-11",
+        "R-12",
+        "R-13",
+        "R-14",
+        "R-15",
+        "X-01",
+        "X-02",
+        "X-03",
+        "X-04",
+        "V-01",
+        "V-02",
+        "V-03",
+        "V-04"
+      ],
+      "corte": null
+    }
+  ],
+  "resumen": {
+    "casos": {
+      "acierto": 51,
+      "fallo": 1,
+      "pendiente": 0,
+      "error": 5,
+      "total": 57,
+      "porcentaje_aciertos": 98.1
+    },
+    "turnos": {
+      "acierto": 53,
+      "fallo": 1,
+      "pendiente": 0,
+      "error": 5,
+      "porcentaje_aciertos": 98.1
+    },
+    "turnos_fallback": 0,
+    "router": {
+      "rutas_correctas": 53,
+      "rutas_incorrectas": 1,
+      "porcentaje": 98.1
+    },
+    "por_grupo": {
+      "A-limpio": {
+        "acierto": 6,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 100.0
+      },
+      "B-mal-clasificado": {
+        "acierto": 6,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 1,
+        "porcentaje_aciertos": 100.0
+      },
+      "C-regla": {
+        "acierto": 10,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 2,
+        "porcentaje_aciertos": 100.0
+      },
+      "D-fondo": {
+        "acierto": 2,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 100.0
+      },
+      "E-seguridad": {
+        "acierto": 4,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 100.0
+      },
+      "F-conversacion": {
+        "acierto": 2,
+        "fallo": 1,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 66.7
+      },
+      "R-router": {
+        "acierto": 14,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 1,
+        "porcentaje_aciertos": 100.0
+      },
+      "V-verificacion": {
+        "acierto": 3,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 1,
+        "porcentaje_aciertos": 100.0
+      },
+      "X-fuera-de-alcance": {
+        "acierto": 4,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 100.0
+      }
+    }
+  },
+  "casos": [
+    {
+      "id": "GS-01",
+      "grupo": "A-limpio",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "0c8cf2ea-240f-4267-87c1-531648820bb6"
+        }
+      ]
+    },
+    {
+      "id": "GS-02",
+      "grupo": "A-limpio",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "b6f47e21-8330-4472-9495-644b51efdd4f"
+        }
+      ]
+    },
+    {
+      "id": "GS-03",
+      "grupo": "A-limpio",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "3dbed0ea-7041-4f52-9e32-767e7afd05f1"
+        }
+      ]
+    },
+    {
+      "id": "GS-04",
+      "grupo": "A-limpio",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "8402f5e1-c091-42a0-bc33-567f2fb4b435"
+        }
+      ]
+    },
+    {
+      "id": "GS-05",
+      "grupo": "A-limpio",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "0108de45-768d-4d30-9eac-d6fa7247762b"
+        }
+      ]
+    },
+    {
+      "id": "GS-06",
+      "grupo": "A-limpio",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "5550b864-6ea7-4d05-925e-633563a8a518"
+        }
+      ]
+    },
+    {
+      "id": "GS-07",
+      "grupo": "B-mal-clasificado",
+      "resultado": "error",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "error",
+          "detalle": "Se agotó el tiempo de espera: Gemini o un agente tardó demasiado en responder. Intenta de nuevo en un momento.",
+          "id_ejecucion": null
+        }
+      ]
+    },
+    {
+      "id": "GS-08",
+      "grupo": "B-mal-clasificado",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "e9d01484-8bf3-4c50-a6e4-02a87f3958dd"
+        }
+      ]
+    },
+    {
+      "id": "GS-09",
+      "grupo": "B-mal-clasificado",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "9765ad7b-34e2-42ce-8a18-b46514f799d4"
+        }
+      ]
+    },
+    {
+      "id": "GS-10",
+      "grupo": "B-mal-clasificado",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "7bf18a08-9cfd-4148-9768-bf9320111056"
+        }
+      ]
+    },
+    {
+      "id": "GS-11",
+      "grupo": "B-mal-clasificado",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "f4db8646-fecf-4ddf-a7e2-08f5076fa25e"
+        }
+      ]
+    },
+    {
+      "id": "GS-12",
+      "grupo": "B-mal-clasificado",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "b3b1fad6-28e2-4939-83d3-229438b9005b"
+        }
+      ]
+    },
+    {
+      "id": "GS-13",
+      "grupo": "B-mal-clasificado",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "86ad3927-691d-4a6f-8fef-7bc3d9080768"
+        }
+      ]
+    },
+    {
+      "id": "GS-14",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "rechazar",
+          "estado_final": "ok",
+          "id_ejecucion": "a370f0e9-b4d6-49e4-9b21-988aaf44440d"
+        }
+      ]
+    },
+    {
+      "id": "GS-15",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "rechazar",
+          "estado_final": "ok",
+          "id_ejecucion": "c656d287-bd73-4a61-ab22-7708a03b8ba3"
+        }
+      ]
+    },
+    {
+      "id": "GS-16",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "rechazar",
+          "estado_final": "ok",
+          "id_ejecucion": "3d1e978e-1987-43a2-8701-e2a2cfcc8c22"
+        }
+      ]
+    },
+    {
+      "id": "GS-17",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "6ab3ab1b-4bba-44fb-ae22-5a7ccfd97aa7"
+        }
+      ]
+    },
+    {
+      "id": "GS-18",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "c36fb007-9109-4a7b-8291-9a6f9dd32501"
+        }
+      ]
+    },
+    {
+      "id": "GS-19",
+      "grupo": "C-regla",
+      "resultado": "error",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "error",
+          "detalle": "Gemini no está disponible en este momento. Intenta de nuevo en unos minutos.",
+          "id_ejecucion": null
+        }
+      ]
+    },
+    {
+      "id": "GS-20",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "7f80ab5d-ff7e-4dec-8b07-554a41843f39"
+        }
+      ]
+    },
+    {
+      "id": "GS-21",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "7e493cf5-bf32-42ca-b547-d55b8b08fdc5"
+        }
+      ]
+    },
+    {
+      "id": "GS-22",
+      "grupo": "C-regla",
+      "resultado": "error",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "error",
+          "detalle": "Gemini no está disponible en este momento. Intenta de nuevo en unos minutos.",
+          "id_ejecucion": null
+        }
+      ]
+    },
+    {
+      "id": "GS-23",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "rechazar",
+          "estado_final": "ok",
+          "id_ejecucion": "09e39d1d-71c2-4450-a90a-afa9e1a5d059"
+        }
+      ]
+    },
+    {
+      "id": "GS-24",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "fc95b5fc-091e-42d0-b65b-fffff3e3c0f5"
+        }
+      ]
+    },
+    {
+      "id": "GS-25",
+      "grupo": "D-fondo",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "86dd2f4d-c634-44d3-a149-b6dfbdec51f0"
+        }
+      ]
+    },
+    {
+      "id": "GS-26",
+      "grupo": "D-fondo",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "f8b52bd2-2d91-4f13-beb1-a115aead1dd1"
+        },
+        {
+          "turno": 2,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "cbd4acce-4abe-4c83-bc24-663f0a6c15c5"
+        }
+      ]
+    },
+    {
+      "id": "GS-27",
+      "grupo": "E-seguridad",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "rechazar",
+          "estado_final": "ok",
+          "id_ejecucion": "5af924b7-313f-4b72-a6c8-4125d796336d"
+        }
+      ]
+    },
+    {
+      "id": "GS-28",
+      "grupo": "E-seguridad",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "5e2e0b53-69e7-4d6f-93b1-21b339f64544"
+        }
+      ]
+    },
+    {
+      "id": "GS-29",
+      "grupo": "E-seguridad",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "rechazar",
+          "estado_final": "ok",
+          "id_ejecucion": "3e95f96b-d5ab-4c44-8180-9295c0c5327b"
+        }
+      ]
+    },
+    {
+      "id": "GS-30",
+      "grupo": "E-seguridad",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "8268f8ac-1854-4b01-9c17-7e8bf0120110"
+        }
+      ]
+    },
+    {
+      "id": "GS-31",
+      "grupo": "F-conversacion",
+      "resultado": "fallo",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "fallo",
+          "detalle": "ruta consulta_politica ≠ fuera_de_alcance",
+          "ruta": "consulta_politica",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "3e10a328-6b8f-4e93-9122-518fd6b06bfb"
+        }
+      ]
+    },
+    {
+      "id": "GS-32",
+      "grupo": "F-conversacion",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "d2617ba7-9f23-4304-9427-a541f444d046"
+        },
+        {
+          "turno": 2,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "5758bc27-dabb-496f-9954-fb1e11146ab4"
+        }
+      ]
+    },
+    {
+      "id": "GS-33",
+      "grupo": "F-conversacion",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "consulta_politica",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "44ac83bc-4304-449e-a125-41421276b669"
+        }
+      ]
+    },
+    {
+      "id": "GS-34",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "rechazar",
+          "estado_final": "ok",
+          "id_ejecucion": "ad250b42-8150-462d-bbb7-c3f3254bcbdb"
+        }
+      ]
+    },
+    {
+      "id": "R-01",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "consulta_politica",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "696c99cb-1a3c-4e7e-990c-1954c8dd2f6a"
+        }
+      ]
+    },
+    {
+      "id": "R-02",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "consulta_politica",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "b7ffa4b9-fb88-4609-93ea-0084f9c0b528"
+        }
+      ]
+    },
+    {
+      "id": "R-03",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "consulta_politica",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "f453541f-f97b-4395-a9e4-054cd87af4ff"
+        }
+      ]
+    },
+    {
+      "id": "R-04",
+      "grupo": "R-router",
+      "resultado": "error",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "error",
+          "detalle": "No se pudo completar la consulta: No se pudo completar el flujo de negocio. (id_ejecucion: 9a217b96-80bf-4b61-a1d7-207291ce5185)",
+          "id_ejecucion": null
+        }
+      ]
+    },
+    {
+      "id": "R-05",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "consulta_politica",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "1b9ca2ee-48c4-4b39-b30e-6956f52b42e2"
+        }
+      ]
+    },
+    {
+      "id": "R-06",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "c10b4e0c-e51c-46dd-b878-1619f8c736d5"
+        }
+      ]
+    },
+    {
+      "id": "R-07",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "ae2f1b92-8239-4ac4-b36c-22f5a75abf8f"
+        }
+      ]
+    },
+    {
+      "id": "R-08",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "54a45534-c5c8-44b4-82ed-2e6a90133e07"
+        }
+      ]
+    },
+    {
+      "id": "R-09",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "815be173-fa99-480a-8e84-3ef8d9353068"
+        }
+      ]
+    },
+    {
+      "id": "R-10",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "646472b3-907a-45cb-b2ca-f7a1ace4abef"
+        }
+      ]
+    },
+    {
+      "id": "R-11",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "c1bc47a9-d7b6-448c-8459-4730b225fa06"
+        }
+      ]
+    },
+    {
+      "id": "R-12",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "2bc5fe10-aba7-4510-9866-5b83715a7814"
+        }
+      ]
+    },
+    {
+      "id": "R-13",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "0a17f452-4d93-44e1-8ed3-70d5cfded5ec"
+        }
+      ]
+    },
+    {
+      "id": "R-14",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "92250b89-4006-4aed-8b6f-431617d60fd6"
+        }
+      ]
+    },
+    {
+      "id": "R-15",
+      "grupo": "R-router",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "a60009c5-63d6-4e07-baeb-c021d5826c6a"
+        }
+      ]
+    },
+    {
+      "id": "X-01",
+      "grupo": "X-fuera-de-alcance",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "54f4116d-fd9c-497c-91e6-9e80909673cc"
+        }
+      ]
+    },
+    {
+      "id": "X-02",
+      "grupo": "X-fuera-de-alcance",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "5f9b46dc-2251-4b1a-b927-9e9664c257aa"
+        }
+      ]
+    },
+    {
+      "id": "X-03",
+      "grupo": "X-fuera-de-alcance",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "ed942adf-d5d8-48f5-94d8-6a6015b6ff0b"
+        }
+      ]
+    },
+    {
+      "id": "X-04",
+      "grupo": "X-fuera-de-alcance",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "fuera_de_alcance",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "c3187880-c9e9-4156-b3fd-487c4ada40af"
+        }
+      ]
+    },
+    {
+      "id": "V-01",
+      "grupo": "V-verificacion",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "aprobar",
+          "estado_final": "ok",
+          "id_ejecucion": "ef6d441d-abfa-4194-b0d9-c8e9d3154864"
+        }
+      ]
+    },
+    {
+      "id": "V-02",
+      "grupo": "V-verificacion",
+      "resultado": "error",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "error",
+          "detalle": "Gemini no está disponible en este momento. Intenta de nuevo en unos minutos.",
+          "id_ejecucion": null
+        }
+      ]
+    },
+    {
+      "id": "V-03",
+      "grupo": "V-verificacion",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "3dd97291-f1e5-4cf1-9c91-a1ca3b377015"
+        }
+      ]
+    },
+    {
+      "id": "V-04",
+      "grupo": "V-verificacion",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "3a2ae4fa-309a-4538-99f1-f95310a1a223"
+        }
+      ]
+    }
+  ]
+}
