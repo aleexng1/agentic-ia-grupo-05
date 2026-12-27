@@ -29,7 +29,7 @@ def ruta_fija(monkeypatch):
     def fijar(ruta, modelo="principal"):
         monkeypatch.setattr(
             router, "clasificar",
-            lambda texto, tiene_imagen=False, trae_gasto=False: {"ruta": ruta, "motivo": f"prueba: {ruta}", "modelo": modelo},
+            lambda *_a, **_k: router.Clasificacion(ruta=ruta, riesgo="no_detectado", modelo=modelo),
         )
 
     return fijar
@@ -163,7 +163,8 @@ def test_boleta_que_no_cuadra_no_se_aprueba(ruta_fija, filas, monkeypatch):
     ruta_fija("revisar_gasto")
     _react_falso(monkeypatch, decision="aprobar")
     _verificador_falso(monkeypatch, {
-        "disponible": True, "leido": {}, "confianza": 0.8, "observaciones": "",
+        "disponible": True, "leido": {**modulo_grafo.declarado_para_verificador(GASTO), "monto": 7600},
+        "confianza": 0.8, "observaciones": "",
         "cuadra": {"monto": "no", "fecha": "sí", "rut_emisor": "sí", "folio": "sí", "categoria": "sí"},
     })
     salida = _ejecutar("Revisa este gasto", gasto=GASTO, imagen=IMAGEN)

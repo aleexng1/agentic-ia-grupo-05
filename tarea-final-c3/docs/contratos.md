@@ -15,8 +15,14 @@ un índice de dónde quedó cada uno. Lo que todavía no está implementado va m
 
 ## 1. Rutas del router
 
-`src/principal/router.py` → `clasificar(texto, tiene_imagen=False, trae_gasto=False, modelos=None)
--> {"ruta", "motivo", "modelo"}`. `modelo` es `"principal"` o `"respaldo"` (el que respondió).
+Contrato interno DAN-003 (`src/principal/router.py`):
+`clasificar(texto, tiene_imagen=False, trae_gasto=False, modelos=None, *, glosa=None,
+gasto_adjunto=None, antes_de_invocar=None) -> Clasificacion`. El proveedor solo puede devolver
+`{ruta, riesgo}`: `riesgo` es `detectado`, `posible` o `no_detectado`. El servidor valida el documento
+completo y agrega `modelo` (`principal` o `respaldo`) y la propiedad `motivo` de catálogo por ruta.
+El callback opcional comprueba pausa y plazo antes de cada invocación lógica y puede devolver los
+segundos restantes. El doble del capturador de seguridad usa esta firma, llama al callback si existe
+y devuelve `Clasificacion(ruta="revisar_gasto", riesgo="no_detectado", modelo="principal")`.
 
 | Ruta | Cuándo | Qué hace | Ejemplo |
 |---|---|---|---|
@@ -30,19 +36,21 @@ un índice de dónde quedó cada uno. Lo que todavía no está implementado va m
   `consulta_politica` y reponer otra cosa es `fuera_de_alcance`. Batería propia en `tests/test_router.py`
   (8 casos, 3 de ellos parecidos que no son reposición). Los 15 casos originales no cambian.
 
-- Si la salida del LLM no es una ruta válida, se usa `fuera_de_alcance` (nunca se inventa una ruta).
-- Una falla del proveedor no se disfraza de `fuera_de_alcance`: se propaga como error.
-- **Tiempo máximo y respaldo** (`c2tf/alex-timeout-router`):
-  - Cada llamada a Gemini tiene como máximo `TIMEOUT_ROUTER_SEG` segundos (10 por defecto).
-  - El principal tiene 2 intentos (1 reintento). Si sigue fallando, entra `MODELO_RESPALDO`, con 1 intento.
-  - Peor caso del router: 10 + ~2 de espera + 10 + 10 ≈ **32 s** dentro de los 90 s de `TIEMPO_MAX_EJECUCION_SEG`.
-  - Se aplica con `src/comun/modelos.limitar_llamadas`. En `langchain-google-genai` 4.x, `max_retries`
-    es la cantidad de **intentos**, contando el primero: `max_retries=1` es sin reintento.
-- Si no responde ningún modelo, `clasificar` lanza `RouterSinRespuesta`:
-  - es un `RuntimeError` con el texto del error original, que queda en `.original`;
-  - `.modelos` lista los que se probaron.
-  - `GET /registro/{id}` responde `estado = "error"` con un `detail` propio (tabla de §2).
-  - En modo síncrono, la respuesta es 502 con el error traducido, como antes.
+- Se hace una sola clasificación lógica, antes de acceder a LangGraph. Una salida válida no se
+  reclasifica. Si la proyección de entrada no se puede hacer de forma segura, se rechaza antes
+  de construir clientes y no se prueba el respaldo.
+- Ante falla del proveedor o salida inválida (esquema, JSON incompleto o duplicado, respuesta
+  bloqueada), se prueba `MODELO_RESPALDO` si está configurado y queda plazo. Hay hasta dos intentos
+  de transporte en el principal y uno en el respaldo. `TIMEOUT_ROUTER_SEG` (10 s por defecto)
+  se limita al presupuesto restante; cerca del tope se omite el reintento del SDK si no cabe
+  su presupuesto nominal incluido el backoff. El timeout HTTP es por fase de inactividad y
+  no garantiza que una llamada en curso se detenga a los 90 s.
+- Si no hay salida válida, se lanza `ClasificacionInvalida` (si hubo salida inválida o entrada
+  no proyectable) o `RouterSinRespuesta` con diagnóstico de catálogo; `.modelos` lista los
+  modelos probados. El turno no llega a un flujo: error en el seguimiento o 502 en síncrono.
+- Una señal local o un resultado semántico `detectado`/`posible` da la orientación fija
+  `RESPUESTA_SEGURA`, sin herramientas ni memoria. En activo cierra `fuera_de_alcance/ok`,
+  incluso si la orientación se determinó con el respaldo. Para la señal local en pausa, ver §14.
 - El largo de `texto` (1 a 4000) se revisa **antes** de llamar al modelo (§2, error 422).
 
 ---
@@ -67,7 +75,9 @@ Solicitud:
 }
 ```
 - `thread_id`: **opcional**, hasta 100 caracteres. Si no viene (o viene vacío), se crea uno nuevo
-  (uuid) y se devuelve. La memoria de la conversación va por este id.
+  (uuid) y se devuelve. Se mantienen los IDs web y legados; el valor del `202` se conserva durante
+  el seguimiento. Es un identificador aportado por el cliente y puede reflejarse: no debe contener
+  información sensible. La memoria usa la proyección descrita en §9.
 - `texto`: 1 a 4000 caracteres. Lo revisa el router antes de llamar al modelo.
 - `imagen`: **opcional**, mismo formato que la parte de archivo del encargo A2A (§5).
   `mime_type` ∈ `image/jpeg`, `image/png`, `image/webp`.
@@ -81,8 +91,12 @@ Solicitud:
 ```json
 {"id_ejecucion": "8f0c…", "estado": "en_proceso", "consultar": "/registro/8f0c…", "thread_id": "conv-123"}
 ```
-El grafo corre en segundo plano, en un grupo de hilos del mismo proceso
-(`src/principal/en_segundo_plano.py`). El resultado se consulta en `GET /registro/{id_ejecucion}`.
+Después de autenticar y validar, se reserva el ID y el plazo sin enviar trabajo al ejecutor.
+La reserva se activa solo después de que retorna el envío ASGI del último cuerpo `202`. Un envío
+fallido o cancelado, o una desconexión observada antes de completarlo, retira la reserva sin fila.
+Esta garantía es sobre el orden en ASGI; no confirma recepción por el cliente. Si venció la reserva
+o falló el envío al ejecutor tras el `202`, el seguimiento informa `error` sin resultado. El flujo
+corre en un grupo de hilos del mismo proceso y se consulta en `GET /registro/{id_ejecucion}`.
 Un texto vacío o de más de 4000 caracteres responde `422` **antes** de aceptarse.
 
 **Modo síncrono: `POST /chat?esperar=true`.** Responde `200` con la respuesta completa. Es para el
@@ -109,7 +123,9 @@ boleta, `"verificacion"` (lo que devolvió `delegar_verificador`, §5). En `repo
 `"herramientas_con_error": [{"herramienta": "consultar_fondo", "motivo": "…"}]`. `motivo` es el
 mensaje de la `ToolException`, sin claves, o `null`.
 
-Errores (todos con el formato `{"detail": "mensaje en una línea"}`):
+Errores: `{"detail": "mensaje"}` para errores explícitos. El `422` de validación del framework
+conserva `{"detail": [{"loc": ["body", "texto"], "type": "string_type", "msg": "Se esperaba texto."}]}`
+con campos y razones de catálogo (§6).
 
 | Código | Cuándo |
 |---|---|
@@ -119,17 +135,19 @@ Errores (todos con el formato `{"detail": "mensaje en una línea"}`):
 | 422 | El cuerpo no cumple el formato, o el texto está vacío o pasa de 4000 caracteres («El mensaje está vacío…», «…tiene N caracteres y el máximo es 4000…») |
 | 500 | Solo en modo asíncrono: configuración no válida (por ejemplo `TIEMPO_MAX_EJECUCION_SEG` o `MAX_EJECUCIONES_SIMULTANEAS`) |
 | 501 | Solo en modo síncrono: una pieza lanza `NotImplementedError` (el mensaje dice cuál) |
-| 502 | Solo en modo síncrono: falló el proveedor (Gemini) u otro servicio. El mensaje viene de `src/comun/errores.py` y termina con `(id_ejecucion: …)` |
+| 502 | Solo en modo síncrono: pausa o falla de clasificación/servicio. El mensaje lleva el ID de correlación salvo para la orientación fija en pausa (§14) |
 
 En modo asíncrono, una falla durante la ejecución no cambia el `202`: queda en `GET /registro/{id}`
 con `"estado": "error"` y su `detail`.
 
 **Tope global, `TIEMPO_MAX_EJECUCION_SEG`** (90 s por defecto, en los dos modos):
-- si la ejecución no termina a tiempo, queda en `"estado": "error"`, sin resultado, con el mensaje
-  «La ejecución superó el tiempo máximo de N s…», y su fila se registra como `error` en ese momento;
-- Python no puede matar un hilo: si el turno termina después, su resultado se descarta y su
-  registro se ignora (mismo `id_ejecucion`, `ON CONFLICT DO NOTHING`);
-- en modo síncrono, si termina después del tope, responde `estado_final = "error"`;
+- incluye reserva, cola, preparación de clientes, clasificación, reintentos, espera y ejecución.
+  En asíncrono, si vence, cierra como `error`, sin resultado, libera la carga aún en cola y
+  deja una fila terminal solo si se activó la reserva;
+- el coordinador arbitra un único cierre y un único intento de escritura de la fila. Descarta
+  resultados tardíos; no cancela un hilo en curso ni revierte efectos que hayan comenzado;
+- en modo síncrono, el tope impide admitir nuevos flujos y descarta el resultado de negocio
+  tardío, pero HTTP puede esperar a que retorne la llamada ya iniciada;
 - el ReAct recibe la hora límite (`hora_limite`, §8) para no registrar un veredicto pasado el tope.
 
 **Tiempo por llamada a Gemini, reintentos y peor caso** (#121 y #122; medición en `docs/medicion-tiempos.md`):
@@ -142,7 +160,7 @@ con `"estado": "error"` y su `detail`.
 
 | Pieza | Principal | Respaldo (`MODELO_RESPALDO`) | Sin respaldo | Peor caso de la pieza |
 |---|---|---|---|---|
-| Router | 2 intentos de hasta `TIMEOUT_ROUTER_SEG` (10 s): **1 reintento real** | 1 intento, 10 s | 2 intentos | ≈ 32 s |
+| Router | Hasta 2 intentos de `TIMEOUT_ROUTER_SEG` (10 s por defecto) | Hasta 1 intento, 10 s por defecto | Hasta 2 intentos | ≈ 32 s nominales de transporte; excluye preparación y no es un tope de reloj (§1) |
 | Cada turno del ReAct | **1 intento** de hasta 20 s: **sin reintento**, el respaldo hace de reintento | 1 intento, 20 s | 2 intentos | ≈ 40 s por turno |
 | Juez | 1 intento, 20 s (igual que el ReAct) | 1 intento, 20 s | 2 intentos | ≈ 40 s |
 | A2A (verificador) | — | — | — | `TIMEOUT_A2A_SEG` (20 s); si vence, «observar» + `fallback` |
@@ -169,8 +187,8 @@ su turno, dentro del mismo tope.
   - `"estado"` (`ok` / `bloqueado` / `fallback` / `error`);
   - `"resultado"` (la respuesta completa, o `null` si falló sin salida);
   - `"detail"`: `null` si hubo resultado normal. Si terminó en `"error"` sin veredicto, o falló sin
-    salida, un mensaje para la persona que dice qué pasó. Termina con `(id_ejecucion: …)`, no trae
-    trazas ni claves y nunca inventa un veredicto (tabla de abajo);
+     salida, un mensaje para la persona que dice qué pasó. Termina con `(id_ejecucion: …)` salvo
+     para la orientación fija en pausa, que se devuelve completa y sin sufijo. No trae trazas ni claves;
   - `"inicio"`, `"fin"` y `"segundos"`;
   - `"visto_bueno"`, solo si dejó un veredicto: la decisión de Control de Gestión (§16) o `null` si falta. Si no se
     pudo leer, el campo no viene;
@@ -367,17 +385,23 @@ n8n **no** reemplaza esta delegación ni la repite: la ampliación n8n A2A es un
   `exigir_accion_permitida` y la ejecución queda `estado_final = "bloqueado"`.
 - El registro de veredictos **no** es una herramienta del LLM (decisión de c1): lo escribe el
   grafo después de que el juez valida.
-- **Datos personales** (Curso 3, punto e): `grafo.ejecutar` oculta nombres, RUT de personas, cuentas
-  bancarias, correos, teléfonos, pasaportes, domicilios y tarjetas del texto y del gasto **antes** del router
-  (`src/comun/privacidad.py`). Los flujos, la memoria y los logs reciben `[NOMBRE]`, `[RUT]`,
-  `[CUENTA]`, `[CORREO]`, `[TELEFONO]`, `[PASAPORTE]`, `[DIRECCION]` y `[TARJETA]`. No se ocultan `rut_emisor`,
-  `folio`, `proveedor` ni las cuentas `CTA-…`, tampoco si el RUT del emisor o el folio van en texto libre. La foto de la boleta va sin ocultar.
+- **Datos personales** (Curso 3, punto e): el router admite una proyección redactada del texto, la
+  glosa y el contexto; excluye la imagen, los identificadores del sobre y los campos del documento
+  que no necesita. El flujo admitido conserva su propia proyección de negocio, con los mismos
+  identificadores financieros necesarios (`rut_emisor`, `folio`, `id_fondo`, etc.). La foto que
+  se delega al verificador (§5) va sin ocultar.
+- **Validación HTTP (DAN-003):** los `422` de FastAPI de `/chat` y `/v1/chat/completions` solo
+  devuelven ubicaciones de campos conocidos y razones fijas. Se mantienen los `422` explícitos
+  de la aplicación. El error HTTP no serializa `input`, `ctx`, cuerpo, claves suministradas
+  como nombres de campos ni textos de excepciones. Esta regla cubre la respuesta y los logs
+  propios de este manejo; no certifica procesadores externos de telemetría configurados en el servidor.
 
 ---
 
 ## 7. Tabla `ejecuciones`
 
-Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres** (`DATABASE_URL`).
+Un intento de escritura por ejecución admitida de `/chat` (ambos modos) y del auditor. La fila
+terminal va en **Postgres** (`DATABASE_URL`), vía `src/comun/registro.py`.
 
 | Columna | Tipo | Ejemplo |
 |---|---|---|
@@ -396,8 +420,8 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
 
 **Trazabilidad** (Curso 3, punto f; Sebastián). La tabla `veredictos` guarda las mismas tres columnas más
 `id_ejecucion`, que la une con esta: `veredictos JOIN ejecuciones USING (id_ejecucion)`.
-- `modelo`: en `revisar_gasto`, el que propuso el veredicto (principal o respaldo). En las otras rutas, o si
-  no hubo veredicto, el que respondió en el router. `NULL` si no respondió ninguno o venció el tope global.
+- `modelo`: en `revisar_gasto`, el que propuso el veredicto (principal o respaldo). En las otras rutas,
+  o si no hubo veredicto, el modelo efectivo acreditado por el router. `NULL` si no hay modelo acreditado.
 - `version`: la de Heroku (`HEROKU_RELEASE_VERSION`). `NULL` si no se conoce; no se supone.
 - `canal`: según la clave usada (§6). `NULL` si no se entró por la API.
 - Un veredicto igual al guardado no reescribe la fila, así que conserva la ejecución original (§15). La ejecución
@@ -406,16 +430,18 @@ Una fila por cada llamada a `/chat` (`src/comun/registro.py`). Va en **Postgres*
   filas: las anteriores quedan en `NULL`. Es idempotente.
 
 Estados finales:
-- `ok`: terminó normal.
+- `ok`: terminó normal, incluida la orientación fija activa con detección local o semántica.
 - `bloqueado`: se impidió una acción no autorizada.
 - `fallback`: respondió el modelo de respaldo (router, ReAct o juez), o falló el A2A y se usó la
   salida segura.
-- `error`: falló sin salida (también el tope de pasos, el tope de tiempo y un flujo que todavía
+- `error`: pausa o falla (también el tope de pasos, el tope de tiempo y un flujo que todavía
   no existe, que responde «Flujo <nombre> todavía no implementado.»).
 
 Reglas:
 - Orden cuando dos piezas terminan distinto: `bloqueado` > `error` > `fallback` > `ok`.
-- No se guarda el texto del usuario, la imagen ni claves.
+- No se guarda en la fila el identificador de conversación, texto, imagen, claves, orientación ni
+  clasificación de riesgo. La orientación no toca la memoria; su fila tiene cero pasos, sin
+  herramientas, A2A ni veredicto.
 - Si la base no responde, `guardar_ejecucion` deja una línea de error en el log y **no** rompe la
   respuesta de `/chat`. Un id repetido no duplica la fila.
 - Si el turno falla **antes** de que el router elija, el grafo manda la fila con
@@ -517,6 +543,10 @@ revisar_caso(agente, mensaje, hilo, gasto, fondo=None, verificacion=None, hora_l
   - La tabla `ejecuciones` (§7) está en `src/comun/registro.py`.
   - El registro de veredictos (tabla `veredictos`) está en `src/principal/registro_veredictos.py`.
   - La memoria por `thread_id` es el checkpointer de LangGraph, en `src/comun/memoria.py`.
+    Los IDs ordinarios conservan su clave de memoria. Si los filtros existentes reconocen
+    contenido sensible en el ID, se usa una clave interna derivada y estable al despachar
+    LangGraph. El ID público no se sustituye durante el seguimiento. No se migran checkpoints
+    anteriores ni se garantiza reconocer cualquier valor sensible.
   - Las tablas se crean solas.
 - **Alcance del fondo por rendir y del registro** (Alex, 2026-11-29; pruebas en
   `tests/test_fondo_por_hilo.py`). **No es lo mismo:**
@@ -678,9 +708,11 @@ solicitud. `/chat` (§2) responde 202 y no sirve para eso; esta puerta sí. Cód
 - **Entrada:** `{"messages": [{"role": "user", "content": "…"}], "user"?: "<hilo>"}`. Solo se usa el último
   mensaje `user`; los `system` y `assistant` del cliente se ignoran. Sin `user` ni `thread_id`, cada
   solicitud es un hilo nuevo. No acepta imágenes ni `stream=true` (422). Un gasto va como JSON en el texto.
+  Aplica la misma validación segura (§6) y el contrato de identificadores (§2).
 - **Salida:** la forma de OpenAI (`choices[0].message.content`) más `agente: {id_ejecucion, thread_id, ruta,
   estado_final}`. El `id` es el `id_ejecucion`, así que se cruza con `GET /registro/{id}` y `ejecuciones`.
-- **Tiempo:** si a los 20 s no terminó, manda un espacio cada 10 s (Heroku corta a los 30 s sin datos) y al
+- **Tiempo:** el auditor activa inmediatamente la reserva para poder esperar en esta misma solicitud.
+  Si a los 20 s no terminó, manda un espacio cada 10 s (Heroku corta a los 30 s sin datos) y al
   final el JSON. Una ejecución aceptada responde 200 aunque termine en `error`: el texto y
   `agente.estado_final` lo dicen.
 
@@ -688,19 +720,22 @@ solicitud. `/chat` (§2) responde 202 y no sirve para eso; esta puerta sí. Cód
 
 ## 14. Pausa del agente (Curso 3, punto l): `AGENTE_PAUSADO` (Alex)
 
-Código: `src/comun/pausa.py`, revisado en `grafo.ejecutar` antes del router. Cubre `/chat` (los dos modos) y
+Código: `src/comun/pausa.py`, revisado al preparar el turno, antes de cada invocación lógica
+del router y antes de despachar el flujo. Cubre `/chat` (los dos modos) y
 `/v1/chat/completions`. Cómo activarla: `docs/despliegue.md` §5.
 
 - **Activo:** la variable no existe, está vacía o vale `0`, `false`, `no` u `off`. **Cualquier otro valor pausa.**
-- **En pausa:** no se llama a Gemini, al verificador ni a Tesorería; no se lee la memoria, no cambia el fondo
-  y no se registran veredictos. El mensaje dice que no se procesó nada y deriva a Control de Gestión.
+- **En pausa:** no se admiten llamadas a Gemini, memoria, herramientas, verificador o Tesorería,
+  ni se cambia el fondo o se registra un veredicto. Se mantiene el mensaje operativo de pausa.
+  Si el detector local encuentra una señal, se entrega `RESPUESTA_SEGURA` exacta en su lugar,
+  con el mismo estado operativo `sin_ruta/error` y una sola fila técnica.
 - **Fila en `ejecuciones`:** `ruta = "sin_ruta"`, `estado_final = "error"`, `pasos = 0`.
 
 | Entrada | Respuesta en pausa |
 |---|---|
-| `POST /chat` | 202, y `GET /registro/{id}` da `"estado": "error"`, `"resultado": null` y el mensaje en `detail` |
-| `POST /chat?esperar=true` | 502 con el mensaje en `detail` |
-| `POST /v1/chat/completions` | 200 con el mensaje en `choices[0].message.content` y `agente.estado_final = "error"` |
+| `POST /chat` | 202; `GET /registro/{id}` da `"estado": "error"` y el mensaje en `detail`. `resultado` es `null` en la pausa normal; con señal local incluye la orientación y `ruta = "sin_ruta"` |
+| `POST /chat?esperar=true` | 502 con el mensaje en `detail`: orientación exacta con señal local |
+| `POST /v1/chat/completions` | 200 con el mensaje en `choices[0].message.content` y `agente.estado_final = "error"`; con señal local, `agente.ruta = "sin_ruta"` |
 | `GET /health`, `GET /registro/{id}`, `GET /` | Siguen igual. La clave se exige igual que siempre |
 
 ---

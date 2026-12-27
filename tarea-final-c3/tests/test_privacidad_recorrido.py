@@ -15,6 +15,7 @@ from src.comun import config, registro
 from src.principal import grafo as modulo_grafo
 from src.principal import juez, router
 from src.principal.flujos import consulta_politica
+from tests.test_grafo import filas  # noqa: F401
 from tests.test_react_mcp import revisar_gasto  # noqa: F401  (fixture: ReAct con registro en memoria)
 from tests.test_seguridad import LLMFalso, _pedir
 
@@ -65,7 +66,7 @@ def _recorrer(revisar_gasto, monkeypatch, capsys, caplog, mensaje, ruta, verific
         recibido, _ = json.JSONDecoder().raw_decode(texto, texto.index('{"id"'))
         return _pedir(("validar_gasto", {"gasto": recibido, "politica": "P02", "categoria": "Peaje"}))
 
-    del_router = Espia([{"ruta": ruta, "motivo": "prueba"}])
+    del_router = Espia([{"ruta": ruta, "riesgo": "no_detectado"}])
     del_revisor = Espia([
         validar,
         _pedir(("emitir_veredicto", veredicto)),
@@ -102,6 +103,29 @@ def _recorrer(revisar_gasto, monkeypatch, capsys, caplog, mensaje, ruta, verific
 
 def _filtraciones(destinos: dict) -> dict:
     return {d: [p for p in PERSONALES if p in texto] for d, texto in destinos.items() if any(p in texto for p in PERSONALES)}
+
+
+@pytest.mark.parametrize("adjunto", [True, False])
+def test_bloque_a_router_recibe_prosa_y_glosa_minimas_sin_referencias(adjunto, monkeypatch, filas):
+    de_prueba = {
+        "monto": 87654, "rut_emisor": "76.123.456-7", "folio": "9876534", "id_fondo": "FR-997",
+        "id": "G-9980", "glosa": 'Correo glosa@example.invalid. Conservo una llave "}" y el contexto.',
+    }
+    texto = "Correo texto@example.invalid.\nRevisa esta boleta."
+    if not adjunto:
+        texto += "\n" + json.dumps(de_prueba) + "\nAún falta este contexto."
+    modelo = Espia([{"ruta": "revisar_gasto", "riesgo": "posible"}])
+    monkeypatch.setattr(router, "_modelos", lambda: [("principal", modelo)])
+    salida = modulo_grafo.ejecutar("HILO-PRIVADO-001", texto, gasto=de_prueba if adjunto else None)
+    enviado = modelo.texto()
+
+    assert salida["ruta"] == "fuera_de_alcance" and modelo.llamadas == 1
+    assert "[CORREO]" in enviado and "Revisa esta boleta." in enviado and "y el contexto." in enviado
+    assert ("Aún falta este contexto." in enviado) == (not adjunto)
+    for referencia in ("HILO-PRIVADO-001", "texto@example.invalid", "glosa@example.invalid",
+                       *de_prueba.values()):
+        assert str(referencia) not in enviado
+    assert filas[0]["id_ejecucion"] == salida["id_ejecucion"]
 
 
 def test_revisar_gasto_no_saca_datos_personales(revisar_gasto, monkeypatch, capsys, caplog):  # noqa: F811

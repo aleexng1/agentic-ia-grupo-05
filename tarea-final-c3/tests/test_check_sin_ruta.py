@@ -122,7 +122,7 @@ def test_falla_del_router_queda_registrada_y_se_lee_despues_de_reiniciar(cliente
     """Con la tabla vieja de Heroku: el primer /chat migra el CHECK y la fila sin_ruta queda guardada."""
 
     def falla(*_args, **_kwargs):
-        raise router.RouterSinRespuesta(TimeoutError("timed out"), ["principal", "respaldo"])
+        raise router.RouterSinRespuesta(router.diagnostico_proveedor(TimeoutError()), ["principal", "respaldo"])
 
     monkeypatch.setattr(router, "clasificar", falla)
     aceptado = cliente.post("/chat", json={"texto": "¿Cuál es el plazo para rendir?"}, headers=CABECERAS).json()

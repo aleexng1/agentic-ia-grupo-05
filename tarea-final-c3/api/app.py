@@ -24,9 +24,14 @@ mensaje claro, o 501 si es la API misma: nunca una respuesta inventada.
 import asyncio
 from typing import Literal
 
+from anyio import create_task_group
+from anyio.lowlevel import checkpoint
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+from starlette.types import Receive, Scope, Send
 
 from api.compat_auditor import router as compat_auditor
 from api.visto_bueno import router as visto_bueno
@@ -36,7 +41,7 @@ from src.comun.proteccion_http import CabecerasDeSeguridad, LimiteDeSolicitudes,
 from src.comun.registro import configurar_registro, leer_ejecucion, obtener_registro
 from src.comun.seguridad import CABECERA, proteger_app, revisar_clave
 from src.principal import en_segundo_plano
-from src.principal.grafo import ErrorDeEjecucion, responder
+from src.principal.grafo import AgenteEnPausa, ErrorDeEjecucion, RESPUESTA_SEGURA, responder
 from src.principal.router import MensajeInvalido
 from src.principal.visto_bueno import leer_visto
 
@@ -68,6 +73,87 @@ class SolicitudChat(BaseModel):
     gasto: dict | None = None
 
 
+_CAMPOS_VALIDACION = {
+    "/chat": {"body": {"thread_id", "texto", "imagen", "gasto"}, "query": {"esperar"}},
+    "/v1/chat/completions": {"body": {"messages", "model", "user", "thread_id", "stream"}},
+}
+_RAZONES_VALIDACION = {
+    "missing": "Falta un campo obligatorio.",
+    "json_invalid": "El cuerpo no es JSON válido.",
+    "string_type": "Se esperaba texto.",
+    "string_too_long": "El texto supera el largo permitido.",
+    "string_too_short": "El texto es demasiado corto.",
+    "bool_parsing": "Se esperaba un valor booleano.",
+    "bool_type": "Se esperaba un valor booleano.",
+    "dict_type": "Se esperaba un objeto.",
+    "list_type": "Se esperaba una lista.",
+    "too_short": "La lista tiene menos elementos de los requeridos.",
+    "literal_error": "El valor no está permitido.",
+    "model_attributes_type": "Se esperaba un objeto.",
+    "model_type": "Se esperaba un objeto.",
+}
+
+
+@app.exception_handler(RequestValidationError)
+async def validacion_sin_datos(request: Request, error: RequestValidationError) -> JSONResponse:
+    ruta = getattr(request.scope.get("route"), "path", request.url.path)
+    campos = _CAMPOS_VALIDACION.get(ruta)
+    if campos is None:
+        return await request_validation_exception_handler(request, error)
+    detalle = []
+    for problema in error.errors():
+        origen, campo, *resto = (*problema.get("loc", ()), None, None)
+        loc = [origen] if origen in campos else ["body"]
+        if campo in campos.get(origen, ()):
+            loc.append(campo)
+            if campo == "imagen" and resto[0] in ("mime_type", "datos_base64"):
+                loc.append(resto[0])
+            elif campo == "messages" and type(resto[0]) is int:
+                loc.append(resto[0])
+                if resto[1] in ("role", "content"):
+                    loc.append(resto[1])
+        tipo = problema.get("type")
+        if tipo not in _RAZONES_VALIDACION:
+            tipo = "value_error"
+        detalle.append({"loc": loc, "type": tipo, "msg": _RAZONES_VALIDACION.get(tipo, "Valor inválido.")})
+    return JSONResponse(status_code=422, content={"detail": detalle})
+
+
+class _AceptacionChat(JSONResponse):
+    """Transfiere la reserva al coordinador tras el envío del cuerpo final."""
+
+    def __init__(self, aceptado: dict):
+        self.id_ejecucion = aceptado["id_ejecucion"]
+        super().__init__(status_code=202, content=aceptado)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        id_ejecucion = self.id_ejecucion
+        enviada = False
+        desconectada = False
+        try:
+            async with create_task_group() as tareas:
+                async def escuchar_desconexion() -> None:
+                    nonlocal desconectada
+                    while (await receive())["type"] != "http.disconnect":
+                        pass
+                    if not enviada:
+                        desconectada = True
+                        tareas.cancel_scope.cancel()
+
+                tareas.start_soon(escuchar_desconexion)
+                # Da turno al receptor por si la conexión ya se cerró al leer el cuerpo.
+                await checkpoint()
+                await super().__call__(scope, receive, send)
+                enviada = not desconectada
+                tareas.cancel_scope.cancel()
+        finally:
+            if enviada:
+                activacion = asyncio.get_running_loop().run_in_executor(None, en_segundo_plano.activar, id_ejecucion)
+                await asyncio.shield(activacion)
+            else:
+                en_segundo_plano.cancelar_reserva(id_ejecucion)
+
+
 def exigir_clave(x_api_key: str | None = Header(default=None, alias=CABECERA)) -> None:
     """Protege una ruta GET con la misma regla que el middleware usa para los POST."""
     rechazo = revisar_clave(x_api_key)
@@ -97,19 +183,21 @@ async def chat(solicitud: SolicitudChat, request: Request, esperar: bool = False
     canal = request.state.canal  # lo deja ControlDeAcceso según la clave usada
     if not esperar:
         try:
-            aceptado = en_segundo_plano.lanzar(solicitud.thread_id, solicitud.texto, imagen, solicitud.gasto, canal)
+            aceptado = en_segundo_plano.reservar(solicitud.thread_id, solicitud.texto, imagen, solicitud.gasto, canal)
         except MensajeInvalido as error:
             raise HTTPException(status_code=422, detail=str(error)) from None
         except ValueError as error:  # configuración no válida (TIEMPO_MAX_EJECUCION_SEG, ...)
             raise HTTPException(status_code=500, detail=str(error)) from None
-        return JSONResponse(status_code=202, content=aceptado)
+        return _AceptacionChat(aceptado)
     try:
         respuesta = await responder(solicitud.thread_id, solicitud.texto, imagen, solicitud.gasto, canal)
         return JSONResponse(status_code=200, content=respuesta)
     except MensajeInvalido as error:
         raise HTTPException(status_code=422, detail=str(error)) from None
     except ErrorDeEjecucion as error:
-        raise HTTPException(status_code=502, detail=f"{error} (id_ejecucion: {error.id_ejecucion})") from None
+        detail = (RESPUESTA_SEGURA if isinstance(error, AgenteEnPausa) and str(error) == RESPUESTA_SEGURA
+                  else f"{error} (id_ejecucion: {error.id_ejecucion})")
+        raise HTTPException(status_code=502, detail=detail) from None
     except NotImplementedError as error:
         raise HTTPException(status_code=501, detail=f"Todavía no implementado: {error}") from None
     except Exception as error:
