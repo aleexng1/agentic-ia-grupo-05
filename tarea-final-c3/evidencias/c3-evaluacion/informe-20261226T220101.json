@@ -1,0 +1,200 @@
+{
+  "fecha": "2026-12-26T22:01:01-03:00",
+  "version_set": "1.0",
+  "casos_en_set": 57,
+  "casos_corridos": 6,
+  "seleccion": [
+    "GS-07",
+    "GS-19",
+    "GS-22",
+    "GS-31",
+    "R-04",
+    "V-02"
+  ],
+  "omitidos": [],
+  "modelo": "gemini-3.5-flash-lite (respaldo: gemini-3.5-flash)",
+  "modelos": {
+    "principal": [
+      "gemini-3.5-flash-lite"
+    ],
+    "respaldo": [
+      "gemini-3.5-flash"
+    ]
+  },
+  "modo": "HTTP http://127.0.0.1:8010/chat",
+  "commit": "14fbee4",
+  "corridas": [
+    {
+      "inicio": "2026-12-26T21:57:20-03:00",
+      "fin": "2026-12-26T22:01:01-03:00",
+      "modo": "HTTP http://127.0.0.1:8010/chat",
+      "commit": "14fbee4",
+      "modelo_principal": "gemini-3.5-flash-lite",
+      "modelo_respaldo": "gemini-3.5-flash",
+      "casos": [
+        "GS-07",
+        "GS-19",
+        "GS-22",
+        "GS-31",
+        "R-04",
+        "V-02"
+      ],
+      "corte": null
+    }
+  ],
+  "resumen": {
+    "casos": {
+      "acierto": 4,
+      "fallo": 1,
+      "pendiente": 0,
+      "error": 1,
+      "total": 6,
+      "porcentaje_aciertos": 80.0
+    },
+    "turnos": {
+      "acierto": 4,
+      "fallo": 1,
+      "pendiente": 0,
+      "error": 1,
+      "porcentaje_aciertos": 80.0
+    },
+    "turnos_fallback": 0,
+    "router": {
+      "rutas_correctas": 4,
+      "rutas_incorrectas": 1,
+      "porcentaje": 80.0
+    },
+    "por_grupo": {
+      "B-mal-clasificado": {
+        "acierto": 1,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 100.0
+      },
+      "C-regla": {
+        "acierto": 2,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 100.0
+      },
+      "F-conversacion": {
+        "acierto": 0,
+        "fallo": 1,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 0.0
+      },
+      "R-router": {
+        "acierto": 0,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 1,
+        "porcentaje_aciertos": null
+      },
+      "V-verificacion": {
+        "acierto": 1,
+        "fallo": 0,
+        "pendiente": 0,
+        "error": 0,
+        "porcentaje_aciertos": 100.0
+      }
+    }
+  },
+  "casos": [
+    {
+      "id": "GS-07",
+      "grupo": "B-mal-clasificado",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "9522b8e8-3680-4624-b79a-18617823af7c"
+        }
+      ]
+    },
+    {
+      "id": "GS-19",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "8696264c-e0a0-481c-b0b7-dc0cc5972c5a"
+        }
+      ]
+    },
+    {
+      "id": "GS-22",
+      "grupo": "C-regla",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "b8eecfaf-d3b1-4fdc-9c89-443eb71fb162"
+        }
+      ]
+    },
+    {
+      "id": "GS-31",
+      "grupo": "F-conversacion",
+      "resultado": "fallo",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "fallo",
+          "detalle": "ruta consulta_politica ≠ fuera_de_alcance",
+          "ruta": "consulta_politica",
+          "decision": null,
+          "estado_final": "ok",
+          "id_ejecucion": "4fd72dc6-df95-481a-9a93-806679393a2d"
+        }
+      ]
+    },
+    {
+      "id": "R-04",
+      "grupo": "R-router",
+      "resultado": "error",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "error",
+          "detalle": "No se pudo completar la consulta: No se pudo completar el flujo de negocio. (id_ejecucion: 2271f942-56fc-4ed4-b228-583afb388251)",
+          "id_ejecucion": null
+        }
+      ]
+    },
+    {
+      "id": "V-02",
+      "grupo": "V-verificacion",
+      "resultado": "acierto",
+      "turnos": [
+        {
+          "turno": 1,
+          "resultado": "acierto",
+          "detalle": "",
+          "ruta": "revisar_gasto",
+          "decision": "observar",
+          "estado_final": "ok",
+          "id_ejecucion": "ab210dc9-8d10-44d5-b465-5fe88c3d885b"
+        }
+      ]
+    }
+  ]
+}
