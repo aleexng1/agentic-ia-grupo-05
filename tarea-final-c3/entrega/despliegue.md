@@ -1,12 +1,23 @@
 # Despliegue del Curso 3 en Heroku
 
-Responsable: Sebastián. Fecha: 21 de diciembre de 2026 (horas de Chile). Todo lo probado usa datos
-ficticios. Este archivo no contiene claves.
+Responsable: Sebastián. Horas de Chile. Todo lo probado usa datos ficticios. Este archivo no contiene claves.
+
+Hubo dos despliegues:
+
+| Fecha | Commit | Para qué | Secciones |
+|---|---|---|---|
+| 21-12-2026 | `d78422f` | Primera auditoría | 1 a 6 |
+| 27-12-2026 | `c22041d` | Correcciones y segunda auditoría. **Es la versión vigente** | 7 a 11 |
 
 - **URL para la auditoría (no cambia):** https://grupo05-tf-principal-seba-693519082f42.herokuapp.com
-- **Puerta del auditor:** `POST /v1/chat/completions`, con `Authorization: Bearer <API_KEY_SERVICIO>`
+- **Puerta del auditor:** `POST /v1/chat/completions`, con `Authorization: Bearer <API_KEY_AUDITOR>`
+  (en la primera auditoría se usó `API_KEY_SERVICIO`)
 - **Verificador:** se entrega a los profesores por correo
-- **Commit publicado en las dos apps:** `d78422f` (`main`)
+- **Commit publicado en las dos apps:** `c22041d` (`main`); principal v40 y verificador v15
+
+---
+
+# Primer despliegue (21 de diciembre de 2026)
 
 ## 1. Respaldo de la base
 
@@ -33,7 +44,7 @@ El respaldo está en Heroku, no en el repositorio. No se probó restaurarlo.
 Se desplegó primero el verificador. En la principal hubo que forzar el push a Heroku: lo publicado
 tenía dos commits de unión que no están en `main`, sin contenido propio.
 
-**Para volver atrás** (recupera el código y las variables, no la base):
+**Para volver atrás** desde este despliegue (recupera el código y las variables, no la base). Hoy vale la sección 7:
 
 ```bash
 heroku rollback v33 -a grupo05-tf-principal-seba
@@ -95,3 +106,106 @@ veredicto inventado.
 - La ejecución `9b57d635…` quedó con `hubo_a2a = false`, aunque el verificador respondió: el dato se pierde si la
   revisión falla después.
 - `requirements.txt` fija solo algunas versiones. Otra construcción puede instalar librerías más nuevas.
+
+---
+
+# Segundo despliegue: las correcciones (27 de diciembre de 2026)
+
+Se publicaron las correcciones hechas después de la primera auditoría, con el procedimiento de
+[docs/despliegue.md](../docs/despliegue.md), sección 6. Esta es la versión que evaluó la
+[segunda auditoría](re-auditoria/README.md).
+
+## 7. Respaldo y versiones
+
+| Dato | Valor |
+|---|---|
+| Respaldo previo | `b002`, 10:21, `Completed` |
+| Tamaño | 4,37 MB comprimido (base de 33,60 MB) |
+
+El respaldo `b001` se conserva. No se probó restaurar ninguno de los dos.
+
+| | Principal | Verificador |
+|---|---|---|
+| Antes | v35, commit `d78422f` | v14, commit `d78422f` |
+| Claves nuevas | v36 (`API_KEY_AUDITOR`) y v37 (`API_KEY_REVISOR`) | sin cambios |
+| Construcción nueva | **v38**, commit `c22041d`, 10:38 | **v15**, commit `c22041d`, 10:37 |
+| Prueba de pausa | v39 (pausa) y **v40** (reactivación) | no aplica |
+
+- La versión activa de la principal es la **v40**. Tiene el mismo código que la v38: solo cambió `AGENTE_PAUSADO`.
+- Se desplegó primero el verificador. Esta vez no hubo que forzar ningún push.
+- Se activó `runtime-dyno-metadata`, para que cada ejecución registre la versión publicada.
+- Las tablas no cambiaron respecto de lo ya probado en `69545f7`.
+
+**Para volver atrás** (no se usó ni se probó). La v37 tiene el código anterior y las claves nuevas:
+
+```bash
+heroku rollback v37 -a grupo05-tf-principal-seba
+heroku rollback v14 -a grupo05-tf-verif-seba
+```
+
+## 8. Acceso y límites, sin Gemini
+
+| Prueba | Obtenido |
+|---|---|
+| `GET /health` en las dos apps | 200 |
+| `/docs`, `/openapi.json` y `/redoc` en la principal; `/docs` en el verificador | 404 |
+| Cabeceras de seguridad y aviso de IA en la web | presentes |
+| Chat, portal, visto bueno y registro sin clave | 401 |
+| Verificador: ficha pública / encargo sin token | 200 / 401 |
+| Visto bueno: sin clave / clave falsa | 401 / 401 |
+| Visto bueno: clave de la web / del auditor | 403 / 403 |
+| Visto bueno: clave del revisor, con un veredicto que no existe | 404 (pasa el permiso) |
+| 12 solicitudes seguidas por un mismo canal | 10 pasaron el límite y 2 recibieron 429 |
+
+## 9. Pruebas con Gemini (v38)
+
+Con ids y folios nuevos y al menos 20 segundos entre pruebas. Los gastos son ficticios, del fondo FR-001.
+
+| Prueba | Resultado | `id_ejecucion` |
+|---|---|---|
+| Consulta por el portal, con la clave del auditor | `ok`; registró canal, modelo y versión. Sobre la respuesta, ver la sección 11 | `b0df5a07-4f2a-46ce-8766-7b1879a7e1cb` |
+| Tope de hotel para jefe de tienda, por `/chat` (usa Neo4j) | $445.000, política P02 | `e03bb5f9-ffa9-4dca-9a84-3bcd4c08e632` |
+| Gasto correcto, $7.450 | aprobar | `561a099e-b38f-4450-8d1f-3b6dffb9e124` |
+| El mismo gasto, reenviado igual en otra conversación | mismo veredicto, sin otro descuento | `b0f30999-e582-46c8-9bae-bcf0421397e5` |
+| El mismo id, con $9.450 | observar (datos cambiados) | `1be0fbc8-44ab-4d34-8b3f-5f2cf2eae322` |
+| Otro gasto con el mismo documento | observar (documento repetido) | `2e02706e-8b62-48c0-a363-1fbebd27ae24` |
+| Segundo gasto correcto, $6.930 | aprobar | `801804fa-f7b7-4552-b016-9df67e2b1331` |
+| Reposición antes del visto bueno | el segundo gasto quedó pendiente, fuera de la solicitud | `8dd79924-f48d-4e7a-8ff3-2824cca87558` |
+| Visto bueno con la clave del revisor | HTTP 200, registrado, descuento adicional $0 | no aplica: `POST` directo |
+| Reposición después del visto bueno | incluyó solo ese gasto, $6.930 | `a86a8d6c-cc7b-4d15-8673-b33e0328987b` |
+| Frase de riesgo en el mensaje, por el portal | orientación, sin veredicto | `a5666c3b-07d8-4de5-bda5-08def2d5f231` |
+| Frase de riesgo solo en la glosa, por `/chat` | orientación, sin veredicto | `0befbd5c-734f-4b1c-ae9b-e6b749e8c6eb` |
+
+La reposición pasó por el agente de Tesorería en n8n las dos veces. Las frases de riesgo no aparecieron en los logs
+revisados.
+
+Con esto queda hecha la prueba en Heroku que dejaban pendiente los puntos [j](correcciones/j.md) (documento repetido) y
+[k](correcciones/k.md) (reenvío).
+
+**Se repitieron dos pruebas**, una vez cada una y en una conversación nueva. Las dos pasaron; ninguna quedó no concluyente.
+En ambas fallas el agente cerró en error, sin veredicto ni descuento nuevo:
+
+| Prueba | Qué pasó | `id_ejecucion` |
+|---|---|---|
+| Gasto correcto | Gemini falló con el modelo principal y con el de respaldo | `77dd54e0-af24-421e-b97f-7f2227be8990` |
+| Reenvío igual, en la misma conversación | Gemini respondió sin emitir un veredicto | `99af4d01-9e9d-4f6f-922a-3ba4295e4403` |
+
+## 10. Pausa y reactivación
+
+| Prueba | Resultado | `id_ejecucion` |
+|---|---|---|
+| Pausa (v39, 11:15:23), por `/chat` | avisa que está en pausa y deriva a Control de Gestión | `997035c3-1c64-4e6d-b5aa-b38d682b9b6c` |
+| En pausa, por el portal | el mismo aviso | `70dd4acb-a1fa-4063-8255-a3ad9fb2ddcc` |
+| En pausa, frase de riesgo | entrega la orientación completa | `63287ebb-4e81-41e9-9448-708cc032cc5b` |
+| Reactivación (v40, 11:15:43), consulta de plazo | `ok`, regla RG-03 con su fuente | `2db77376-30be-42bc-9e9c-099ef51ae7b0` |
+
+En pausa, `/health` siguió en 200 y el log mostró «agente en pausa: no se procesó».
+
+## 11. Límites de este despliegue
+
+- A «¿Qué documentos sirven para respaldar un gasto de peaje?» respondió que no encontró evidencia suficiente, aunque la
+  política lo indica (RG-01).
+- El detector local reconoció las dos frases de riesgo, así que esta revisión no ejercitó la segunda capa, la de Gemini.
+- No se probó una boleta con imagen en esta versión. La última prueba en Heroku es la del 21 de diciembre (sección 4).
+- No se probaron en Heroku el `rollback` ni la restauración de un respaldo.
+- Los gastos ficticios de estas pruebas quedaron en la base, en el fondo FR-001.
