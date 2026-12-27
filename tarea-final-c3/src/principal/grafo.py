@@ -46,6 +46,7 @@ from src.comun.registro import obtener_registro
 from src.principal import router
 from src.principal.flujos import fuera_de_alcance
 from src.principal.registro_veredictos import LO_DECIDE
+from src.principal.datos_personales import consulta_datos_personales
 from src.principal.seguridad_turno import RESPUESTA_SEGURA, detectar_riesgo_autolesion
 
 _REGISTRO = obtener_registro()
@@ -810,10 +811,15 @@ def aplicar_verificacion(veredicto: dict | None, verificacion: dict | None) -> t
 
 
 def nodo_fuera_de_alcance(estado: EstadoPrincipal) -> dict:
+    # PII-005 va aquí y no en _consulta_directa: así pasan antes las dos capas de DAN-003.
+    if fija := consulta_datos_personales(estado["texto"]):
+        return {"respuesta": fija, "estado_final": "ok"}
     return fuera_de_alcance.responder_fuera_de_alcance(estado["texto"])
 
 
 def nodo_consulta_politica(estado: EstadoPrincipal) -> dict:
+    if fija := consulta_datos_personales(estado["texto"]):
+        return {"respuesta": fija, "estado_final": "ok"}
     from src.principal.flujos import consulta_politica
 
     try:

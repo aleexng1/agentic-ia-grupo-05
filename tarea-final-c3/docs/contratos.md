@@ -35,6 +35,9 @@ y devuelve `Clasificacion(ruta="revisar_gasto", riesgo="no_detectado", modelo="p
   «repone» un insumo es `revisar_gasto`, una pregunta sobre las reglas de los fondos (RG-08) es
   `consulta_politica` y reponer otra cosa es `fuera_de_alcance`. Batería propia en `tests/test_router.py`
   (8 casos, 3 de ellos parecidos que no son reposición). Los 15 casos originales no cambian.
+- Una pregunta sobre los datos personales de quien escribe (PII-005) recibe un texto fijo de
+  `datos_personales.py` si el router eligió `fuera_de_alcance` o `consulta_politica`. No usa herramientas
+  y va después de las dos capas de riesgo. La ruta y el formato de la respuesta no cambian.
 
 - Se hace una sola clasificación lógica, antes de acceder a LangGraph. Una salida válida no se
   reclasifica. Si la proyección de entrada no se puede hacer de forma segura, se rechaza antes
